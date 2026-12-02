@@ -2,11 +2,18 @@ import { Form, Link } from '@inertiajs/react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
-import { AuthActions, AuthLayout, AuthSwitch } from '@/layouts/auth-layout';
+import { AuthActions, AuthLayout, AuthSwitch, type AuthPhoto } from '@/layouts/auth-layout';
+
+const photo: AuthPhoto = {
+    id: '1589579234096-25cb6b83e021',
+    alt: 'A barbell loaded with a red plate on a gym floor',
+    author: 'Nathan Dumlao',
+    authorUrl: 'https://unsplash.com/@nate_dumlao',
+};
 
 export default function Login() {
     return (
-        <AuthLayout title="Welcome back" description="Log in to pick up today's Thread.">
+        <AuthLayout photo={photo} title="Welcome back" description="Log in to pick up today's Thread.">
             <Form
                 action="/login"
                 method="post"

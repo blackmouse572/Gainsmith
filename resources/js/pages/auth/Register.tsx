@@ -2,11 +2,19 @@ import { Form, Link } from '@inertiajs/react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
-import { AuthActions, AuthLayout, AuthSwitch } from '@/layouts/auth-layout';
+import { AuthActions, AuthLayout, AuthSwitch, type AuthPhoto } from '@/layouts/auth-layout';
+
+const photo: AuthPhoto = {
+    id: '1766287453186-4d47a231376e',
+    alt: 'A loaded barbell resting on a dark gym floor',
+    author: 'Rodrigo Rodrigues',
+    authorUrl: 'https://unsplash.com/@wolfart32',
+};
 
 export default function Register() {
     return (
         <AuthLayout
+            photo={photo}
             title="Create your account"
             description="Tell it what you ate and lifted. It does the counting and keeps you on pace to gain."
         >
