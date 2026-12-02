@@ -1,9 +1,23 @@
-import { LayoutSideContentLeft, Magnifier, Plus } from '@gravity-ui/icons';
+import { Magnifier, Plus } from '@gravity-ui/icons';
 import { Link, usePage } from '@inertiajs/react';
 
 import { BrandMark } from '@/components/app/brand-mark';
 import { destinations, isActive } from '@/components/app/nav';
 import { Kbd } from '@/components/ui/kbd';
+import {
+    Sidebar,
+    SidebarContent,
+    SidebarGroup,
+    SidebarGroupContent,
+    SidebarGroupLabel,
+    SidebarHeader,
+    SidebarMenu,
+    SidebarMenuButton,
+    SidebarMenuItem,
+    SidebarRail,
+    SidebarTrigger,
+    useSidebar,
+} from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
 
 export interface TodaySummary {
@@ -11,123 +25,90 @@ export interface TodaySummary {
     protein: { eaten: number; target: number };
 }
 
-interface Props {
-    today?: TodaySummary | null;
-    onNavigate?: () => void;
-    onCollapse?: () => void;
-    collapseLabel?: string;
-    collapsed?: boolean;
-    className?: string;
-}
-
-/** Left sidebar of the app shell: our own inset-shell sidebar, drawn from the Doop AppSidebar component. */
-export function AppSidebar({
-    today,
-    onNavigate,
-    onCollapse,
-    collapseLabel = 'Collapse sidebar',
-    collapsed = false,
-    className,
-}: Props) {
+/**
+ * Left sidebar of the app shell, built on shadcn's Sidebar (Base UI) following ReUI's
+ * icon-rail pattern (c-sidebar-2): it collapses to icons with tooltips and becomes a Sheet on narrow screens.
+ */
+export function AppSidebar({ today }: { today?: TodaySummary | null }) {
     const { url } = usePage();
+    const { isMobile, setOpenMobile } = useSidebar();
+    const closeOnMobile = () => isMobile && setOpenMobile(false);
 
     return (
-        <aside
-            data-collapsed={collapsed || undefined}
-            className={cn(
-                'flex h-full w-62 flex-col gap-1 overflow-hidden px-2.5 py-3 transition-[width] duration-300 ease-out',
-                collapsed && 'w-14 px-2',
-                className,
-            )}
-        >
-            <div className={cn('flex items-center gap-2.5 px-1.5 pt-1 pb-2.5', collapsed && 'flex-col px-0')}>
-                <BrandMark />
-                <span
-                    className={cn('flex-1 font-display text-base font-semibold tracking-tight', collapsed && 'sr-only')}
-                >
-                    Gainsmith
-                </span>
-                {onCollapse && (
-                    <button
-                        type="button"
-                        onClick={onCollapse}
-                        aria-label={collapseLabel}
-                        title={collapseLabel}
-                        aria-expanded={!collapsed}
-                        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent"
-                    >
-                        <LayoutSideContentLeft className="size-4" />
-                    </button>
-                )}
-            </div>
+        <Sidebar variant="inset" collapsible="icon">
+            <SidebarHeader>
+                <div className="flex items-center gap-2.5 px-1 pt-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
+                    <BrandMark className="size-7 group-data-[collapsible=icon]:size-6" />
+                    <span className="flex-1 truncate font-display text-base font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
+                        Gainsmith
+                    </span>
+                    <SidebarTrigger className="text-muted-foreground" />
+                </div>
 
-            <button
-                type="button"
-                disabled
-                title="Search arrives with a later ticket"
-                aria-label="Search"
-                className={cn(
-                    'flex h-[34px] shrink-0 items-center gap-2 rounded-md border bg-card px-2.5 text-sm whitespace-nowrap text-muted-foreground disabled:cursor-not-allowed',
-                    collapsed && 'justify-center px-0',
-                )}
-            >
-                <Magnifier className="size-4 shrink-0" />
-                {!collapsed && (
-                    <>
-                        <span className="flex-1 text-left">Search</span>
-                        <Kbd>⌘K</Kbd>
-                    </>
-                )}
-            </button>
-
-            <Link
-                href="/"
-                onClick={onNavigate}
-                title={collapsed ? 'Log something' : undefined}
-                className={cn(
-                    'mt-1.5 mb-2 flex h-[34px] shrink-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium whitespace-nowrap hover:bg-accent',
-                    collapsed && 'justify-center px-0',
-                )}
-            >
-                <Plus className="size-4 shrink-0 text-plate" />
-                <span className={cn(collapsed && 'sr-only')}>Log something</span>
-            </Link>
-
-            <nav aria-label="Main" className="flex flex-col gap-0.5">
-                {destinations.map((destination) => {
-                    const active = isActive(destination, url);
-                    const Icon = active ? destination.activeIcon : destination.icon;
-
-                    return (
-                        <Link
-                            key={destination.key}
-                            href={destination.href}
-                            onClick={onNavigate}
-                            aria-current={active ? 'page' : undefined}
-                            title={collapsed ? destination.label : undefined}
-                            className={cn(
-                                'flex h-[34px] shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground',
-                                collapsed && 'justify-center px-0',
-                                active &&
-                                    'bg-card text-foreground shadow-[0_0_0_1px_var(--color-border),0_1px_2px_rgb(0_0_0/0.05)]',
-                            )}
+                <SidebarMenu className="mt-2 gap-1">
+                    <SidebarMenuItem>
+                        <SidebarMenuButton
+                            variant="outline"
+                            disabled
+                            tooltip="Search"
+                            className="h-[34px] bg-card text-muted-foreground"
                         >
-                            <Icon className="size-4 shrink-0" />
-                            <span className={cn(collapsed && 'sr-only')}>{destination.label}</span>
-                        </Link>
-                    );
-                })}
-            </nav>
+                            <Magnifier />
+                            <span className="flex-1">Search</span>
+                            <Kbd className="group-data-[collapsible=icon]:hidden">⌘K</Kbd>
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
+                    <SidebarMenuItem>
+                        <SidebarMenuButton
+                            tooltip="Log something"
+                            className="h-[34px] font-medium"
+                            render={<Link href="/" onClick={closeOnMobile} />}
+                        >
+                            <Plus className="text-plate" />
+                            <span>Log something</span>
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
+                </SidebarMenu>
+            </SidebarHeader>
 
-            {!collapsed && (
-                <>
-                    <div className="mx-2.5 mt-4 text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+            <SidebarContent>
+                <SidebarGroup>
+                    <SidebarGroupContent>
+                        <SidebarMenu className="gap-0.5">
+                            {destinations.map((destination) => {
+                                const active = isActive(destination, url);
+                                const Icon = active ? destination.activeIcon : destination.icon;
+
+                                return (
+                                    <SidebarMenuItem key={destination.key}>
+                                        <SidebarMenuButton
+                                            isActive={active}
+                                            tooltip={destination.label}
+                                            aria-current={active ? 'page' : undefined}
+                                            className="h-[34px] font-medium text-muted-foreground hover:text-foreground data-active:text-foreground data-active:shadow-[0_0_0_1px_var(--color-border),0_1px_2px_rgb(0_0_0/0.05)]"
+                                            render={<Link href={destination.href} onClick={closeOnMobile} />}
+                                        >
+                                            <Icon />
+                                            <span>{destination.label}</span>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                );
+                            })}
+                        </SidebarMenu>
+                    </SidebarGroupContent>
+                </SidebarGroup>
+
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+                    <SidebarGroupLabel className="text-[11px] font-semibold tracking-wide uppercase">
                         Today
-                    </div>
-                    <TodayBars today={today} />
-                </>
-            )}
-        </aside>
+                    </SidebarGroupLabel>
+                    <SidebarGroupContent>
+                        <TodayBars today={today} />
+                    </SidebarGroupContent>
+                </SidebarGroup>
+            </SidebarContent>
+            <SidebarRail />
+        </Sidebar>
     );
 }
 
