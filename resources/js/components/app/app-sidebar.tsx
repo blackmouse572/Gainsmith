@@ -15,24 +15,46 @@ interface Props {
     today?: TodaySummary | null;
     onNavigate?: () => void;
     onCollapse?: () => void;
+    collapseLabel?: string;
+    collapsed?: boolean;
     className?: string;
 }
 
 /** Left sidebar of the app shell: our own inset-shell sidebar, drawn from the Doop AppSidebar component. */
-export function AppSidebar({ today, onNavigate, onCollapse, className }: Props) {
+export function AppSidebar({
+    today,
+    onNavigate,
+    onCollapse,
+    collapseLabel = 'Collapse sidebar',
+    collapsed = false,
+    className,
+}: Props) {
     const { url } = usePage();
 
     return (
-        <aside className={cn('flex h-full w-62 flex-col gap-1 px-2.5 py-3', className)}>
-            <div className="flex items-center gap-2.5 px-1.5 pt-1 pb-2.5">
+        <aside
+            data-collapsed={collapsed || undefined}
+            className={cn(
+                'flex h-full w-62 flex-col gap-1 overflow-hidden px-2.5 py-3 transition-[width] duration-300 ease-out',
+                collapsed && 'w-14 px-2',
+                className,
+            )}
+        >
+            <div className={cn('flex items-center gap-2.5 px-1.5 pt-1 pb-2.5', collapsed && 'flex-col px-0')}>
                 <BrandMark />
-                <span className="flex-1 font-display text-base font-semibold tracking-tight">Gainsmith</span>
+                <span
+                    className={cn('flex-1 font-display text-base font-semibold tracking-tight', collapsed && 'sr-only')}
+                >
+                    Gainsmith
+                </span>
                 {onCollapse && (
                     <button
                         type="button"
                         onClick={onCollapse}
-                        aria-label="Close menu"
-                        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+                        aria-label={collapseLabel}
+                        title={collapseLabel}
+                        aria-expanded={!collapsed}
+                        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent"
                     >
                         <LayoutSideContentLeft className="size-4" />
                     </button>
@@ -43,20 +65,32 @@ export function AppSidebar({ today, onNavigate, onCollapse, className }: Props) 
                 type="button"
                 disabled
                 title="Search arrives with a later ticket"
-                className="flex h-[34px] items-center gap-2 rounded-md border bg-card px-2.5 text-sm text-muted-foreground disabled:cursor-not-allowed"
+                aria-label="Search"
+                className={cn(
+                    'flex h-[34px] shrink-0 items-center gap-2 rounded-md border bg-card px-2.5 text-sm whitespace-nowrap text-muted-foreground disabled:cursor-not-allowed',
+                    collapsed && 'justify-center px-0',
+                )}
             >
-                <Magnifier className="size-4" />
-                <span className="flex-1 text-left">Search</span>
-                <Kbd>⌘K</Kbd>
+                <Magnifier className="size-4 shrink-0" />
+                {!collapsed && (
+                    <>
+                        <span className="flex-1 text-left">Search</span>
+                        <Kbd>⌘K</Kbd>
+                    </>
+                )}
             </button>
 
             <Link
                 href="/"
                 onClick={onNavigate}
-                className="mt-1.5 mb-2 flex h-[34px] items-center gap-2 rounded-md px-2.5 text-sm font-medium hover:bg-accent"
+                title={collapsed ? 'Log something' : undefined}
+                className={cn(
+                    'mt-1.5 mb-2 flex h-[34px] shrink-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium whitespace-nowrap hover:bg-accent',
+                    collapsed && 'justify-center px-0',
+                )}
             >
-                <Plus className="size-4 text-plate" />
-                Log something
+                <Plus className="size-4 shrink-0 text-plate" />
+                <span className={cn(collapsed && 'sr-only')}>Log something</span>
             </Link>
 
             <nav aria-label="Main" className="flex flex-col gap-0.5">
@@ -70,23 +104,29 @@ export function AppSidebar({ today, onNavigate, onCollapse, className }: Props) 
                             href={destination.href}
                             onClick={onNavigate}
                             aria-current={active ? 'page' : undefined}
+                            title={collapsed ? destination.label : undefined}
                             className={cn(
-                                'flex h-[34px] items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground',
+                                'flex h-[34px] shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground',
+                                collapsed && 'justify-center px-0',
                                 active &&
                                     'bg-card text-foreground shadow-[0_0_0_1px_var(--color-border),0_1px_2px_rgb(0_0_0/0.05)]',
                             )}
                         >
-                            <Icon className="size-4" />
-                            {destination.label}
+                            <Icon className="size-4 shrink-0" />
+                            <span className={cn(collapsed && 'sr-only')}>{destination.label}</span>
                         </Link>
                     );
                 })}
             </nav>
 
-            <div className="mx-2.5 mt-4 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                Today
-            </div>
-            <TodayBars today={today} />
+            {!collapsed && (
+                <>
+                    <div className="mx-2.5 mt-4 text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+                        Today
+                    </div>
+                    <TodayBars today={today} />
+                </>
+            )}
         </aside>
     );
 }

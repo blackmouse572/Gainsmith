@@ -1,7 +1,6 @@
 import { Link } from '@inertiajs/react';
 
 import { EmptyState } from '@/components/app/empty-state';
-import { WorkPanel } from '@/components/app/work-panel';
 import { AppLayout } from '@/layouts/app-layout';
 
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -11,8 +10,9 @@ export default function Thread() {
         <AppLayout
             title="Thread"
             subtitle={today.format(new Date())}
-            workPanel={
-                <WorkPanel title="Context">
+            workPanel={{
+                title: 'Context',
+                content: (
                     <p className="text-sm text-muted-foreground">
                         What your coach knows about you will show here: your Daily Target, body stats, Memories and
                         Training Plan.{' '}
@@ -20,8 +20,8 @@ export default function Thread() {
                             Open Context
                         </Link>
                     </p>
-                </WorkPanel>
-            }
+                ),
+            }}
         >
             <div className="flex min-h-full items-center justify-center">
                 <EmptyState title="What did you eat, lift or weigh?">

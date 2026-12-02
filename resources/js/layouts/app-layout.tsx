@@ -1,15 +1,17 @@
-import { Bars } from '@gravity-ui/icons';
-import { type ReactNode, useState } from 'react';
+import { Bars, LayoutSideContentRight } from '@gravity-ui/icons';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import { AppSidebar } from '@/components/app/app-sidebar';
+import { WorkPanel } from '@/components/app/work-panel';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 
 interface Props {
     title: string;
     subtitle?: string;
     actions?: ReactNode;
-    workPanel?: ReactNode;
+    workPanel?: { title: string; content: ReactNode };
     children: ReactNode;
 }
 
@@ -19,12 +21,18 @@ interface Props {
  */
 export function AppLayout({ title, subtitle, actions, workPanel, children }: Props) {
     const [menuOpen, setMenuOpen] = useState(false);
+    const [panelOpen, setPanelOpen] = useRemembered('gainsmith.work-panel');
+    const [sidebarOpen, setSidebarOpen] = useRemembered('gainsmith.sidebar');
 
     return (
         <>
             <div className="flex h-dvh gap-2 bg-background p-0 lg:p-2 lg:pl-0">
                 <div className="hidden lg:block">
-                    <AppSidebar />
+                    <AppSidebar
+                        collapsed={!sidebarOpen}
+                        collapseLabel={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+                        onCollapse={() => setSidebarOpen(!sidebarOpen)}
+                    />
                 </div>
 
                 <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -33,6 +41,7 @@ export function AppLayout({ title, subtitle, actions, workPanel, children }: Pro
                         <AppSidebar
                             className="w-full px-3 pt-[max(12px,env(safe-area-inset-top))]"
                             onNavigate={() => setMenuOpen(false)}
+                            collapseLabel="Close menu"
                             onCollapse={() => setMenuOpen(false)}
                         />
                     </SheetContent>
@@ -51,13 +60,63 @@ export function AppLayout({ title, subtitle, actions, workPanel, children }: Pro
                         </Button>
                         <h1 className="text-sm font-semibold">{title}</h1>
                         {subtitle && <span className="text-xs text-muted-foreground">{subtitle}</span>}
-                        <div className="ml-auto flex items-center gap-2">{actions}</div>
+                        <div className="ml-auto flex items-center gap-2">
+                            {actions}
+                            {workPanel && !panelOpen && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="hidden xl:inline-flex"
+                                    aria-label={`Open ${workPanel.title}`}
+                                    aria-expanded={false}
+                                    onClick={() => setPanelOpen(true)}
+                                >
+                                    <LayoutSideContentRight />
+                                </Button>
+                            )}
+                        </div>
                     </header>
                     <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
                 </main>
 
-                {workPanel && <div className="hidden xl:flex">{workPanel}</div>}
+                {workPanel && (
+                    <div
+                        inert={!panelOpen}
+                        className={cn(
+                            'hidden overflow-hidden transition-[width,opacity,margin] duration-300 ease-out xl:flex',
+                            panelOpen ? 'w-[380px] opacity-100' : '-ml-2 w-0 opacity-0',
+                        )}
+                    >
+                        <WorkPanel title={workPanel.title} onClose={() => setPanelOpen(false)}>
+                            {workPanel.content}
+                        </WorkPanel>
+                    </div>
+                )}
             </div>
         </>
     );
+}
+
+/** An open/closed state remembered per browser, open by default. */
+function useRemembered(key: string) {
+    const [open, setOpen] = useState(true);
+
+    useEffect(() => {
+        try {
+            setOpen(localStorage.getItem(key) !== 'closed');
+        } catch {
+            // Storage can be unavailable (private mode); the shell then just starts open...
+        }
+    }, [key]);
+
+    const update = (next: boolean) => {
+        setOpen(next);
+        try {
+            localStorage.setItem(key, next ? 'open' : 'closed');
+        } catch {
+            // See above...
+        }
+    };
+
+    return [open, update] as const;
 }

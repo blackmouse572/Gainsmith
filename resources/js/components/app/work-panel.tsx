@@ -1,4 +1,4 @@
-import { LayoutSideContentRight, Xmark } from '@gravity-ui/icons';
+import { LayoutSideContentRight } from '@gravity-ui/icons';
 import type { ReactNode } from 'react';
 
 /** Right work area of the app shell: an inset panel beside the Thread. */
@@ -10,15 +10,15 @@ export function WorkPanel({ title, onClose, children }: { title: string; onClose
         >
             <header className="flex h-12 items-center gap-1 border-b px-4">
                 <h2 className="flex-1 text-sm font-semibold">{title}</h2>
-                <LayoutSideContentRight aria-hidden className="size-4 text-muted-foreground" />
                 {onClose && (
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label={`Close ${title}`}
+                        title={`Close ${title}`}
                         className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
                     >
-                        <Xmark className="size-4" />
+                        <LayoutSideContentRight className="size-4" />
                     </button>
                 )}
             </header>
