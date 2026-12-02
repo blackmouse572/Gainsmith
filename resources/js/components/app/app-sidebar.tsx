@@ -1,4 +1,4 @@
-import { Magnifier, Plus } from '@gravity-ui/icons';
+import { ArrowRightFromSquare, Magnifier, Plus } from '@gravity-ui/icons';
 import { Link, usePage } from '@inertiajs/react';
 
 import { BrandMark } from '@/components/app/brand-mark';
@@ -7,6 +7,7 @@ import { Kbd } from '@/components/ui/kbd';
 import {
     Sidebar,
     SidebarContent,
+    SidebarFooter,
     SidebarGroup,
     SidebarGroupContent,
     SidebarGroupLabel,
@@ -30,7 +31,7 @@ export interface TodaySummary {
  * icon-rail pattern (c-sidebar-2): it collapses to icons with tooltips and becomes a Sheet on narrow screens.
  */
 export function AppSidebar({ today }: { today?: TodaySummary | null }) {
-    const { url } = usePage();
+    const { url, props } = usePage<{ member?: Member | null }>();
     const { isMobile, setOpenMobile } = useSidebar();
     const closeOnMobile = () => isMobile && setOpenMobile(false);
 
@@ -107,8 +108,46 @@ export function AppSidebar({ today }: { today?: TodaySummary | null }) {
                     </SidebarGroupContent>
                 </SidebarGroup>
             </SidebarContent>
+
+            {props.member && (
+                <SidebarFooter>
+                    <MemberMenu member={props.member} />
+                </SidebarFooter>
+            )}
             <SidebarRail />
         </Sidebar>
+    );
+}
+
+interface Member {
+    name: string;
+    email: string;
+}
+
+function MemberMenu({ member }: { member: Member }) {
+    return (
+        <SidebarMenu>
+            <SidebarMenuItem className="flex items-center gap-2.5 px-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
+                <span
+                    aria-hidden
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-card font-display text-sm font-semibold"
+                >
+                    {member.name.trim().charAt(0).toUpperCase()}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
+                    <span className="truncate text-sm font-medium">{member.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">{member.email}</span>
+                </span>
+                <SidebarMenuButton
+                    tooltip="Log out"
+                    aria-label="Log out"
+                    className="size-8 justify-center p-0 text-muted-foreground hover:text-foreground"
+                    render={<Link href="/logout" method="post" as="button" />}
+                >
+                    <ArrowRightFromSquare />
+                </SidebarMenuButton>
+            </SidebarMenuItem>
+        </SidebarMenu>
     );
 }
 

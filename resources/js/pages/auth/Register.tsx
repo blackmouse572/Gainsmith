@@ -1,0 +1,65 @@
+import { Form, Link } from '@inertiajs/react';
+
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { AuthActions, AuthLayout, AuthSwitch } from '@/layouts/auth-layout';
+
+export default function Register() {
+    return (
+        <AuthLayout
+            title="Create your account"
+            description="Tell it what you ate and lifted. It does the counting and keeps you on pace to gain."
+        >
+            <Form
+                action="/register"
+                method="post"
+                noValidate
+                resetOnError={['password']}
+                className="mt-8 flex flex-1 flex-col"
+            >
+                {({ errors, processing }) => (
+                    <>
+                        <div className="flex flex-col gap-[18px]">
+                            <Field
+                                label="Name"
+                                name="name"
+                                autoComplete="name"
+                                autoFocus
+                                required
+                                error={errors.name}
+                            />
+                            <Field
+                                label="Email"
+                                name="email"
+                                type="email"
+                                autoComplete="email"
+                                required
+                                error={errors.email}
+                            />
+                            <Field
+                                label="Password"
+                                name="password"
+                                type="password"
+                                autoComplete="new-password"
+                                required
+                                hint="At least 8 characters."
+                                error={errors.password}
+                            />
+                        </div>
+
+                        <AuthActions>
+                            <Button type="submit" size="lg" disabled={processing}>
+                                Create account
+                            </Button>
+                            <AuthSwitch prompt="Already have an account?">
+                                <Link href="/login" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                                    Log in
+                                </Link>
+                            </AuthSwitch>
+                        </AuthActions>
+                    </>
+                )}
+            </Form>
+        </AuthLayout>
+    );
+}
