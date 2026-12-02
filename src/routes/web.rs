@@ -4,10 +4,12 @@ use laravel::prelude::*;
 
 use crate::http::handlers::ai_connection::{check, key, models};
 use crate::http::handlers::onboarding::{
-    ai_connection as onboarding_ai, body_stats, daily_target, pt_target, target_adjustment,
+    ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
 };
 use crate::http::handlers::settings::ai_providers;
-use crate::http::handlers::{activity, context, onboarding, progress, registration, session, settings, thread};
+use crate::http::handlers::{
+    activity, context, memories, onboarding, progress, registration, session, settings, thread,
+};
 use crate::http::middleware::ensure_onboarded;
 
 pub fn routes(route: &mut Router) {
@@ -24,6 +26,8 @@ pub fn routes(route: &mut Router) {
         route.get("/onboarding", onboarding::show);
         route.get("/onboarding/body", body_stats::edit);
         route.put("/onboarding/body", body_stats::update);
+        route.get("/onboarding/food", food_preferences::edit);
+        route.put("/onboarding/food", food_preferences::update);
         route.get("/onboarding/ai", onboarding_ai::edit);
         route.get("/onboarding/daily-target", daily_target::show);
         route.post("/onboarding/daily-target", daily_target::store);
@@ -41,6 +45,9 @@ pub fn routes(route: &mut Router) {
             route.get("/", thread::show);
             route.get("/progress", progress::show);
             route.get("/context", context::show);
+            route.post("/memories", memories::store);
+            route.put("/memories/{memory}", memories::update);
+            route.delete("/memories/{memory}", memories::destroy);
             route.get("/activity", activity::index);
             route.get("/settings", settings::show);
             route.get("/settings/ai", ai_providers::show);
