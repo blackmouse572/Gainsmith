@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from '@inertiajs/react';
 
 import { buttonVariants } from '@/components/ui/button';
@@ -20,7 +21,7 @@ export function OnboardingHeader({
     progress: OnboardingProgress;
     back?: string | null;
     title: string;
-    subtitle: string;
+    subtitle: ReactNode;
 }) {
     const backTo = back === undefined ? progress.back : back;
 

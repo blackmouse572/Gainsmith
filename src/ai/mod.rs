@@ -1,0 +1,256 @@
+//! The provider-agnostic AI client (ADR 0001, ADR 0002). Every call runs on the Member's own key.
+//!
+//! [`AiClient`] is the seam: handlers take `Inject<dyn AiClient>`, the app registers
+//! [`ProviderClient`] for OpenRouter and DeepSeek, and tests swap in [`FakeAi`].
+
+mod catalogue;
+mod fake;
+mod providers;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use async_trait::async_trait;
+use laravel::prelude::*;
+use laravel::stream::BoxStream;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub use catalogue::{CatalogueModel, default_models};
+pub use fake::{FakeAi, FakeCall};
+pub use providers::ProviderClient;
+
+/// Jev, the decision model OpenRouter offers through its Decisions API.
+pub const JEV: &str = "typesafe/jev-1.14";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    OpenRouter,
+    DeepSeek,
+}
+
+impl Provider {
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::OpenRouter => "OpenRouter",
+            Provider::DeepSeek => "DeepSeek",
+        }
+    }
+}
+
+/// A provider and the Member's key for it. `Debug` never prints the key.
+#[derive(Clone)]
+pub struct Credentials {
+    pub provider: Provider,
+    pub key: String,
+}
+
+impl Credentials {
+    pub fn new(provider: Provider, key: &str) -> Self {
+        Self {
+            provider,
+            key: key.to_owned(),
+        }
+    }
+}
+
+impl fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Credentials")
+            .field("provider", &self.provider)
+            .field("key", &"[redacted]")
+            .finish()
+    }
+}
+
+/// An image sent along with a message, as base64.
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub media_type: String,
+    pub base64: String,
+}
+
+impl Image {
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.base64)
+    }
+}
+
+/// One choice the decision model may pick, with what it means.
+#[derive(Clone, Debug)]
+pub struct DecisionOption {
+    pub key: String,
+    pub description: String,
+}
+
+/// A question with fixed answers, for the decision model.
+#[derive(Clone, Debug, Default)]
+pub struct Decision {
+    pub context: String,
+    pub question: String,
+    pub options: Vec<DecisionOption>,
+    pub images: Vec<Image>,
+}
+
+impl Decision {
+    pub fn new(question: &str) -> Self {
+        Self {
+            question: question.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    pub fn context(mut self, context: &str) -> Self {
+        self.context = context.to_owned();
+        self
+    }
+
+    pub fn option(mut self, key: &str, description: &str) -> Self {
+        self.options.push(DecisionOption {
+            key: key.to_owned(),
+            description: description.to_owned(),
+        });
+        self
+    }
+
+    pub fn image(mut self, image: Image) -> Self {
+        self.images.push(image);
+        self
+    }
+}
+
+/// The picked option and the probability of every option.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decided {
+    pub choice: String,
+    pub probabilities: BTreeMap<String, f64>,
+}
+
+impl Decided {
+    pub fn confidence(&self) -> f64 {
+        self.probabilities.get(&self.choice).copied().unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Debug)]
+pub struct Message {
+    pub role: Role,
+    pub text: String,
+    pub images: Vec<Image>,
+}
+
+impl Message {
+    pub fn user(text: &str) -> Self {
+        Self {
+            role: Role::User,
+            text: text.to_owned(),
+            images: Vec::new(),
+        }
+    }
+
+    pub fn assistant(text: &str) -> Self {
+        Self {
+            role: Role::Assistant,
+            text: text.to_owned(),
+            images: Vec::new(),
+        }
+    }
+
+    pub fn image(mut self, image: Image) -> Self {
+        self.images.push(image);
+        self
+    }
+}
+
+/// A function the main model may call, described by a JSON Schema.
+#[derive(Clone, Debug)]
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Generation {
+    pub system: String,
+    pub messages: Vec<Message>,
+    pub tools: Vec<Tool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Generated {
+    pub text: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub usage: Usage,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AiError {
+    #[error("{} rejected this key ({status}). It may be cut short: copy the whole key and paste it again.", provider.name())]
+    Rejected { provider: Provider, status: u16 },
+    #[error("{} returned an error ({status}): {message}", provider.name())]
+    Provider {
+        provider: Provider,
+        status: u16,
+        message: String,
+    },
+    #[error("Couldn't reach {}. Check your connection and try again.", provider.name())]
+    Unreachable { provider: Provider },
+    #[error("{} sent a reply Gainsmith couldn't read.", provider.name())]
+    Malformed { provider: Provider },
+}
+
+pub type TextStream = BoxStream<'static, Result<String, AiError>>;
+
+#[async_trait]
+pub trait AiClient: Send + Sync {
+    /// Confirms the key works without spending tokens.
+    async fn check(&self, credentials: &Credentials) -> Result<(), AiError>;
+
+    /// The provider's live model list, with prices and what each model can do.
+    async fn catalogue(&self, credentials: &Credentials) -> Result<Vec<CatalogueModel>, AiError>;
+
+    /// Picks one option with a probability for each. `None` when the model declines to answer.
+    async fn decide(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        decision: &Decision,
+    ) -> Result<Option<Decided>, AiError>;
+
+    /// A reply with optional tool calls.
+    async fn generate(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        generation: &Generation,
+    ) -> Result<Generated, AiError>;
+
+    /// The reply's text as it is written.
+    async fn stream(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        generation: &Generation,
+    ) -> Result<TextStream, AiError>;
+}

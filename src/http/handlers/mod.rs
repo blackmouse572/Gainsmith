@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod ai_connection;
 pub mod context;
 pub mod onboarding;
 pub mod progress;

@@ -1,0 +1,266 @@
+//! The live OpenRouter and DeepSeek client, against recorded-shape responses. No real network.
+
+use app::ai::{
+    AiClient, AiError, Credentials, Decision, Generation, Image, JEV, Message, Provider, ProviderClient, Tool,
+};
+use laravel::http::client;
+use laravel::stream::TryStreamExt;
+use laravel::testing::prelude::*;
+
+fn open_router() -> Credentials {
+    Credentials::new(Provider::OpenRouter, "sk-or-v1-test")
+}
+
+fn deep_seek() -> Credentials {
+    Credentials::new(Provider::DeepSeek, "sk-test")
+}
+
+#[laravel::test]
+async fn the_open_router_catalogue_has_prices_and_capabilities(_app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "openrouter.ai/api/v1/models",
+            json!({ "data": [
+                {
+                    "id": "anthropic/claude-sonnet-4.5",
+                    "name": "Anthropic: Claude Sonnet 4.5",
+                    "pricing": { "prompt": "0.000003", "completion": "0.000015" },
+                    "architecture": { "input_modalities": ["text", "image"] },
+                    "supported_parameters": ["tools", "temperature"],
+                },
+                {
+                    "id": "deepseek/deepseek-v3.2",
+                    "name": "DeepSeek: V3.2",
+                    "pricing": { "prompt": "0.00000028", "completion": "0.00000042" },
+                    "architecture": { "input_modalities": ["text"] },
+                    "supported_parameters": ["tools"],
+                },
+            ]}),
+        )
+        .prevent_stray_requests();
+
+    let models = ProviderClient.catalogue(&open_router()).await?;
+
+    assert_eq!(models[0].id, JEV, "Jev is always offered as the decision model");
+    assert!(models[0].decides_only && !models[0].can_be_main());
+    let sonnet = &models[1];
+    assert_eq!((sonnet.input_price, sonnet.output_price), (Some(3.0), Some(15.0)));
+    assert!(sonnet.can_be_main());
+    assert!(!models[2].can_be_main(), "a text-only model can't be the main model");
+    http.assert_sent(|request| request.has_header("authorization", "Bearer sk-or-v1-test"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deep_seek_models_get_their_documented_capabilities(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "api.deepseek.com/models",
+        json!({ "data": [{ "id": "deepseek-flash" }, { "id": "deepseek-chat" }] }),
+    );
+
+    let models = ProviderClient.catalogue(&deep_seek()).await?;
+
+    assert_eq!(models[0].name, "DeepSeek Flash");
+    assert!(models[0].can_be_main());
+    assert!(!models[1].can_be_main());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_key_names_the_provider_and_status(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "openrouter.ai/api/v1/key",
+            client::response().status(401).json(json!({ "error": { "code": 401 } })),
+        )
+        .with("api.deepseek.com/user/balance", json!({ "is_available": true }));
+
+    let error = ProviderClient
+        .check(&open_router())
+        .await
+        .expect_err("the key is rejected");
+    assert!(matches!(error, AiError::Rejected { status: 401, .. }));
+    assert_eq!(
+        error.to_string(),
+        "OpenRouter rejected this key (401). It may be cut short: copy the whole key and paste it again."
+    );
+    ProviderClient.check(&deep_seek()).await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn provider_errors_keep_their_message(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "openrouter.ai/api/v1/key",
+        client::response()
+            .status(402)
+            .json(json!({ "error": { "message": "Insufficient credits" } })),
+    );
+
+    let error = ProviderClient.check(&open_router()).await.expect_err("out of credits");
+    assert_eq!(
+        error.to_string(),
+        "OpenRouter returned an error (402): Insufficient credits"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn jev_decides_with_probabilities(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "openrouter.ai/api/alpha/decisions",
+        json!({
+            "id": "dec_1",
+            "model": JEV,
+            "answers": { "answer": {
+                "type": "choice",
+                "choice": "weigh_in",
+                "probabilities": { "weigh_in": 0.93, "meal": 0.05, "workout": 0.02 },
+                "confidence": 0.93,
+            }},
+            "usage": { "input_tokens": 120, "output_tokens": 0, "cost": 0.0001 },
+        }),
+    );
+    let decision = Decision::new("What is this message?")
+        .context("Member: 62.3")
+        .option("weigh_in", "A body weight in kg")
+        .option("meal", "Something they ate")
+        .option("workout", "Sets they did");
+
+    let decided = ProviderClient
+        .decide(&open_router(), JEV, &decision)
+        .await?
+        .expect("an answer");
+
+    assert_eq!(decided.choice, "weigh_in");
+    assert_eq!(decided.confidence(), 0.93);
+    http.assert_sent(|request| {
+        let body = request.data();
+        body["model"] == JEV
+            && body["questions"]["answer"]["type"] == "choice"
+            && body["questions"]["answer"]["criteria"]["meal"] == "Something they ate"
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_refusal_is_no_answer(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "openrouter.ai/api/alpha/decisions",
+        json!({ "model": JEV, "answers": { "answer": { "type": "refusal" } }, "usage": {} }),
+    );
+
+    let decided = ProviderClient
+        .decide(
+            &open_router(),
+            JEV,
+            &Decision::new("?").option("a", "A").option("b", "B"),
+        )
+        .await?;
+    assert_eq!(decided, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn chat_models_decide_with_their_own_confidence(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "api.deepseek.com/chat/completions",
+        json!({ "choices": [{ "message": { "content": "{\"choice\": \"meal\", \"confidence\": 0.8}" } }] }),
+    );
+    let decision = Decision::new("What is this message?")
+        .option("weigh_in", "A body weight")
+        .option("meal", "Something they ate")
+        .option("workout", "Sets they did");
+
+    let decided = ProviderClient
+        .decide(&deep_seek(), "deepseek-flash", &decision)
+        .await?
+        .expect("an answer");
+
+    assert_eq!(decided.choice, "meal");
+    assert!((decided.probabilities["weigh_in"] - 0.1).abs() < 1e-9);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn generation_sends_photos_and_reads_tool_calls(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "openrouter.ai/api/v1/chat/completions",
+        json!({
+            "choices": [{ "message": {
+                "content": "Logged it.",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": { "name": "log_meal", "arguments": "{\"calories\": 650}" },
+                }],
+            }}],
+            "usage": { "prompt_tokens": 900, "completion_tokens": 40 },
+        }),
+    );
+    let photo = Image {
+        media_type: "image/jpeg".into(),
+        base64: "AAAA".into(),
+    };
+    let generation = Generation {
+        system: "You log meals.".into(),
+        messages: vec![Message::user("lunch").image(photo)],
+        tools: vec![Tool {
+            name: "log_meal".into(),
+            description: "Log a Meal".into(),
+            parameters: json!({ "type": "object" }),
+        }],
+    };
+
+    let generated = ProviderClient
+        .generate(&open_router(), "anthropic/claude-sonnet-4.5", &generation)
+        .await?;
+
+    assert_eq!(generated.text, "Logged it.");
+    assert_eq!(generated.tool_calls[0].name, "log_meal");
+    assert_eq!(generated.tool_calls[0].arguments, json!({ "calories": 650 }));
+    assert_eq!((generated.usage.input_tokens, generated.usage.output_tokens), (900, 40));
+    http.assert_sent(|request| {
+        let body = request.data();
+        body["messages"][1]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,AAAA"
+            && body["tools"][0]["function"]["name"] == "log_meal"
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "openrouter.ai/api/v1/chat/completions",
+        client::response()
+            .header("content-type", "text/event-stream")
+            .body(concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Nice \"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"lift!\"}}]}\n\n",
+                "data: [DONE]\n\n",
+            )),
+    );
+    let generation = Generation {
+        system: "Be brief.".into(),
+        messages: vec![Message::user("bench 80x8")],
+        tools: vec![],
+    };
+
+    let chunks: Vec<String> = ProviderClient
+        .stream(&open_router(), "anthropic/claude-sonnet-4.5", &generation)
+        .await?
+        .try_collect()
+        .await?;
+
+    assert_eq!(chunks, ["Nice ", "lift!"]);
+
+    Ok(())
+}

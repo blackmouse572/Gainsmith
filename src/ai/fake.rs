@@ -1,0 +1,198 @@
+//! A scripted AI provider for tests. Swap it in with
+//! `app.swap_as(Arc::clone(&ai) as Arc<dyn AiClient>)`.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use laravel::stream::{self, StreamExt};
+
+use super::{
+    AiClient, AiError, CatalogueModel, Credentials, Decided, Decision, Generated, Generation, Provider, TextStream,
+};
+
+/// What the app asked the fake, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FakeCall {
+    Check { key: String },
+    Catalogue { key: String },
+    Decide { model: String, question: String },
+    Generate { model: String },
+    Stream { model: String },
+}
+
+#[derive(Default)]
+pub struct FakeAi {
+    rejected_keys: Mutex<Vec<String>>,
+    decisions: Mutex<VecDeque<Option<Decided>>>,
+    replies: Mutex<VecDeque<Generated>>,
+    calls: Mutex<Vec<FakeCall>>,
+}
+
+impl FakeAi {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Answers `check` for this key with a 401, as a provider does for a bad key.
+    pub fn rejecting(self, key: &str) -> Self {
+        self.rejected_keys.lock().unwrap().push(key.to_owned());
+        self
+    }
+
+    /// Queues the next decision: `choice` with `probability`, the rest shared among the other options.
+    pub fn decides(self, choice: &str, probability: f64) -> Self {
+        let probabilities = BTreeMap::from([(choice.to_owned(), probability)]);
+        self.decisions.lock().unwrap().push_back(Some(Decided {
+            choice: choice.to_owned(),
+            probabilities,
+        }));
+        self
+    }
+
+    /// Queues a decision the model declines to answer.
+    pub fn refuses(self) -> Self {
+        self.decisions.lock().unwrap().push_back(None);
+        self
+    }
+
+    /// Queues the next generated reply.
+    pub fn replies(self, generated: Generated) -> Self {
+        self.replies.lock().unwrap().push_back(generated);
+        self
+    }
+
+    pub fn calls(&self) -> Vec<FakeCall> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: FakeCall) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    fn rejects(&self, credentials: &Credentials) -> Result<(), AiError> {
+        if self.rejected_keys.lock().unwrap().contains(&credentials.key) {
+            return Err(AiError::Rejected {
+                provider: credentials.provider,
+                status: 401,
+            });
+        }
+
+        Ok(())
+    }
+
+    /// A small catalogue per provider: models that can and can't be the main model.
+    pub fn catalogue_for(provider: Provider) -> Vec<CatalogueModel> {
+        match provider {
+            Provider::OpenRouter => vec![
+                CatalogueModel::jev(),
+                CatalogueModel::new("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5")
+                    .priced(3.0, 15.0)
+                    .sees_photos()
+                    .uses_tools(),
+                CatalogueModel::new("google/gemini-2.5-flash", "Gemini 2.5 Flash")
+                    .priced(0.3, 2.5)
+                    .sees_photos()
+                    .uses_tools(),
+                CatalogueModel::new("deepseek/deepseek-v3.2", "DeepSeek V3.2")
+                    .priced(0.28, 0.42)
+                    .uses_tools(),
+            ],
+            Provider::DeepSeek => vec![
+                CatalogueModel::new("deepseek-flash", "DeepSeek Flash")
+                    .sees_photos()
+                    .uses_tools(),
+                CatalogueModel::new("deepseek-chat", "DeepSeek Chat").uses_tools(),
+            ],
+        }
+    }
+}
+
+#[async_trait]
+impl AiClient for FakeAi {
+    async fn check(&self, credentials: &Credentials) -> Result<(), AiError> {
+        self.record(FakeCall::Check {
+            key: credentials.key.clone(),
+        });
+        self.rejects(credentials)
+    }
+
+    async fn catalogue(&self, credentials: &Credentials) -> Result<Vec<CatalogueModel>, AiError> {
+        self.record(FakeCall::Catalogue {
+            key: credentials.key.clone(),
+        });
+        self.rejects(credentials)?;
+
+        Ok(Self::catalogue_for(credentials.provider))
+    }
+
+    async fn decide(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        decision: &Decision,
+    ) -> Result<Option<Decided>, AiError> {
+        self.record(FakeCall::Decide {
+            model: model.to_owned(),
+            question: decision.question.clone(),
+        });
+        self.rejects(credentials)?;
+
+        let Some(mut decided) = self
+            .decisions
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| first_option(decision))
+        else {
+            return Ok(None);
+        };
+        let rest = (1.0 - decided.confidence()) / decision.options.len().saturating_sub(1).max(1) as f64;
+        for option in &decision.options {
+            decided.probabilities.entry(option.key.clone()).or_insert(rest);
+        }
+
+        Ok(Some(decided))
+    }
+
+    async fn generate(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        _generation: &Generation,
+    ) -> Result<Generated, AiError> {
+        self.record(FakeCall::Generate {
+            model: model.to_owned(),
+        });
+        self.rejects(credentials)?;
+
+        Ok(self.replies.lock().unwrap().pop_front().unwrap_or_default())
+    }
+
+    async fn stream(
+        &self,
+        credentials: &Credentials,
+        model: &str,
+        _generation: &Generation,
+    ) -> Result<TextStream, AiError> {
+        self.record(FakeCall::Stream {
+            model: model.to_owned(),
+        });
+        self.rejects(credentials)?;
+
+        let text = self.replies.lock().unwrap().pop_front().unwrap_or_default().text;
+        let words: Vec<Result<String, AiError>> = text.split_inclusive(' ').map(|word| Ok(word.to_owned())).collect();
+
+        Ok(stream::iter(words).boxed())
+    }
+}
+
+/// With nothing queued, the fake picks the first option with full confidence.
+fn first_option(decision: &Decision) -> Option<Decided> {
+    let option = decision.options.first()?;
+
+    Some(Decided {
+        choice: option.key.clone(),
+        probabilities: BTreeMap::from([(option.key.clone(), 1.0)]),
+    })
+}
