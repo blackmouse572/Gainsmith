@@ -1,9 +1,12 @@
+pub mod agent;
 pub mod ai;
 mod app;
 pub mod config;
 mod console;
+pub mod day;
 pub mod events;
 pub mod http;
+pub mod jobs;
 pub mod listeners;
 pub mod models;
 pub mod onboarding;
