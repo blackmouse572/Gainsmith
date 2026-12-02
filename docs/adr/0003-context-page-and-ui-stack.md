@@ -1,7 +1,7 @@
 # 3. A Context page replaces the Memory page, on a shadcn + Base UI + ReUI stack
 
 Date: 2026-12-02
-Status: Accepted
+Status: Accepted (amended 2026-12-02: desktop app shell and Gravity UI icons)
 
 ## Context
 
@@ -17,18 +17,20 @@ Constraints:
 
 ## Decision
 
-1. **Context page.** A single **Context** page replaces the Memory page. It gathers the Member's Memories (edit and delete), Training Plan, body stats, Daily Target and the photos they sent. On phones it is a full page in the bottom navigation (Thread, Progress, Context, Settings); on wide screens it is also a side panel beside the Thread. "Context" is added to the glossary; "Profile", "knowledge base" and "about me" are avoided.
+1. **Context page in a desktop app shell.** A single **Context** page replaces the Memory page. It gathers the Member's Memories (edit and delete), Training Plan, body stats, Daily Target and the photos they sent. The app uses an inset app shell, designed desktop-first: an **AppSidebar** on the left (Thread, Progress, Context, Activity, Settings, plus today's kcal and protein and the Member's plan), the **Thread** as the main panel, and Context as a **WorkPanel** on the right beside the Thread. Choosing Context in the sidebar opens it as a full page. On narrow screens the sidebar collapses into a Sheet and the WorkPanel opens as a full page; there is no bottom navigation. "Context" is added to the glossary; "Profile", "knowledge base" and "about me" are avoided.
 2. **UI stack.**
    - **shadcn on Base UI** for primitives: Button, Input, Select, Badge, Tabs, Sheet, Dialog, forms and Charts (Progress page).
    - **ReUI** (`@reui` registry, Base UI variants) for richer pieces: Stepper (Onboarding), File upload (meal photos, Training Plan), Timeline (Activity).
    - **affectUI (free components only)** for AI pieces: message bubbles, Composer, streaming text, agent activity.
-3. **Our own implementation of affectUI patterns.** The Context panel, Card arrival and streaming-text motion are our own re-implementations, using affectUI's public demos only as visual reference. No affectUI Pro source is copied, and no `AFFECTUI_TOKEN` is used.
+   - **Gravity UI icons** (`@gravity-ui/icons`) everywhere, instead of lucide. Gravity has no dumbbell or fork-and-knife, so WeightHanging and Cup stand in.
+3. **Our own implementation of affectUI patterns.** The app shell, Chat Composer, Context panel, Card arrival and streaming-text motion are our own re-implementations, using affectUI's public demos only as visual reference. No affectUI Pro source is copied, and no `AFFECTUI_TOKEN` is used.
 4. **Design and code stay aligned.** Doop tokens use shadcn's theme variable names (`--background`, `--foreground`, `--primary`, `--card`, `--muted`, `--border`, `--radius`, …) in light and dark themes, and Doop components mirror the code components' names and variants. The Doop Tailwind token export is the app's theme. Dark mode ships in v1 and follows the device setting.
 
 ## Consequences
 
 - One place to review and correct everything the agent uses, which makes Memories and the Training Plan easier to trust and fix.
-- Ticket D4 designs Context (phone page and wide-screen panel); ticket 11 builds Memory together with the Context page.
+- Ticket D4 designs Context as the WorkPanel and full page inside the app shell (Doop frames `rbey1Ry1C8` light and `KUf67nlNGL` dark), plus the narrow-screen fallback; ticket 11 builds Memory together with the Context page.
+- Ticket 01 also installs `@gravity-ui/icons` instead of lucide (shadcn's default icon set).
 - Ticket 01 sets up the shadcn config on Base UI and adds the `@reui` and affectUI registries. `ui.shadcn.com`, `reui.io` and `affectui.com` are blocked in the current cloud environment and must be allowed before ticket 01 starts.
 - Re-implementing Pro patterns costs more design and build time than installing the block, and we own its maintenance.
 - A build ticket starts only after its Doop frames are marked ready for dev by the Member.

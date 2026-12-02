@@ -44,7 +44,7 @@ The domain language for Gainsmith. Use these words in code, UI, tickets and docs
 ## Knowing the Member
 
 - **Memory**: a lasting fact the Member stated (dislike, allergy, injury, schedule, budget, PT instruction). Never a guess the Member didn't state.
-- **Context**: the page (and wide-screen side panel) that gathers everything the agent uses about the Member: Memories, Training Plan, body stats, Daily Target and photos. Replaces the old Memory page. See ADR 0003. Avoid "Profile", "knowledge base" and "about me".
+- **Context**: the page (and the WorkPanel beside the Thread in the app shell) that gathers everything the agent uses about the Member: Memories, Training Plan, body stats, Daily Target and photos. Replaces the old Memory page. See ADR 0003. Avoid "Profile", "knowledge base" and "about me".
 - **Check-in**: a scheduled question the agent posts into the Thread (once or repeating), such as the 7:00 Weigh-in. Quiet hours 22:00–7:00, at most 3 per Day; a missed one is superseded by the next of the same kind.
 
 ## Pages
