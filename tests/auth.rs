@@ -88,7 +88,10 @@ async fn members_can_log_in(app: Application) -> laravel::Result<()> {
         .assert_authenticated_as(&member)
         .assert_cookie_missing("remember_web");
 
-    app.get("/").with_cookies_from(&response).await.assert_ok();
+    app.get("/progress")
+        .with_cookies_from(&response)
+        .await
+        .assert_redirect_to("/onboarding/body");
 
     Ok(())
 }

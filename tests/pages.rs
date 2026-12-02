@@ -1,9 +1,12 @@
-use app::models::User;
+mod support;
+
 use laravel::testing::prelude::*;
+
+use support::onboarded_member;
 
 #[laravel::test]
 async fn the_thread_is_the_home_page(app: Application) -> laravel::Result<()> {
-    let member = User::factory().create().await?;
+    let member = onboarded_member().await?;
 
     app.get("/")
         .acting_as(&member)
@@ -18,10 +21,9 @@ async fn the_thread_is_the_home_page(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn every_app_shell_destination_renders_its_page(app: Application) -> laravel::Result<()> {
-    let member = User::factory().create().await?;
+    let member = onboarded_member().await?;
 
     for (path, component) in [
-        ("/onboarding", "Onboarding"),
         ("/progress", "Progress"),
         ("/context", "Context"),
         ("/activity", "Activity"),
@@ -40,7 +42,15 @@ async fn every_app_shell_destination_renders_its_page(app: Application) -> larav
 
 #[laravel::test]
 async fn guests_are_sent_to_the_login_page(app: Application) {
-    for path in ["/", "/onboarding", "/progress", "/context", "/activity", "/settings"] {
+    for path in [
+        "/",
+        "/onboarding",
+        "/onboarding/body",
+        "/progress",
+        "/context",
+        "/activity",
+        "/settings",
+    ] {
         app.get(path).await.assert_redirect_to("/login");
     }
 }

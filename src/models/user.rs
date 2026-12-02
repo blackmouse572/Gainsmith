@@ -14,6 +14,8 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    #[default]
+    pub time_zone: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
