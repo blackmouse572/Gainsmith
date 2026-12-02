@@ -15,14 +15,15 @@ interface Props {
     today?: TodaySummary | null;
     onNavigate?: () => void;
     onCollapse?: () => void;
+    className?: string;
 }
 
 /** Left sidebar of the app shell: our own inset-shell sidebar, drawn from the Doop AppSidebar component. */
-export function AppSidebar({ today, onNavigate, onCollapse }: Props) {
+export function AppSidebar({ today, onNavigate, onCollapse, className }: Props) {
     const { url } = usePage();
 
     return (
-        <aside className="flex h-full w-62 flex-col gap-1 px-2.5 py-3">
+        <aside className={cn('flex h-full w-62 flex-col gap-1 px-2.5 py-3', className)}>
             <div className="flex items-center gap-2.5 px-1.5 pt-1 pb-2.5">
                 <BrandMark />
                 <span className="flex-1 font-display text-base font-semibold tracking-tight">Gainsmith</span>

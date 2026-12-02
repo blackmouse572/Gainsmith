@@ -30,7 +30,11 @@ export function AppLayout({ title, subtitle, actions, workPanel, children }: Pro
                 <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
                     <SheetContent side="left" className="lg:hidden">
                         <SheetTitle className="sr-only">Menu</SheetTitle>
-                        <AppSidebar onNavigate={() => setMenuOpen(false)} onCollapse={() => setMenuOpen(false)} />
+                        <AppSidebar
+                            className="w-full px-3 pt-[max(12px,env(safe-area-inset-top))]"
+                            onNavigate={() => setMenuOpen(false)}
+                            onCollapse={() => setMenuOpen(false)}
+                        />
                     </SheetContent>
                 </Sheet>
 
