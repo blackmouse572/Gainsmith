@@ -1,4 +1,4 @@
-use app::models::{BodyStats, DailyTarget, TargetSource, User, WeighIn};
+use app::models::{AiConnection, BodyStats, DailyTarget, TargetSource, User, WeighIn};
 use laravel::model::create;
 
 /// A Member who has finished Onboarding, so the Thread and the rest of the app are unlocked.
@@ -12,6 +12,7 @@ pub async fn onboarded_member() -> laravel::Result<User> {
         weighed_at: laravel::now().timestamp(),
     })
     .await?;
+    create!(AiConnection::factory() { user_id: member.id }).await?;
     create!(DailyTarget {
         user_id: member.id,
         calories: 2800,

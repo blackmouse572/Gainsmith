@@ -26,3 +26,23 @@ export function goalDate(fromKg: number, toKg: number, kgPerWeek: number) {
 
     return new Date(Date.now() + weeks * 7 * 24 * 60 * 60 * 1000);
 }
+
+/** A price in US dollars per 1M tokens: "$3", "$0.28". */
+export function formatPrice(value: number) {
+    const cents = Number.isInteger(value) ? 0 : 2;
+    const amount = new Intl.NumberFormat('en', { minimumFractionDigits: cents, maximumFractionDigits: cents });
+
+    return '$' + amount.format(value);
+}
+
+/** "just now", "at 12:41" today, or "on 3 Dec". */
+export function formatCheckedAt(iso: string, now = new Date()) {
+    const at = new Date(iso);
+    const seconds = (now.getTime() - at.getTime()) / 1000;
+    if (seconds < 90) return 'just now';
+    if (at.toDateString() === now.toDateString()) {
+        return `today at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+
+    return `on ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}

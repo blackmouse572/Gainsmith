@@ -2,7 +2,11 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::onboarding::{body_stats, daily_target, pt_target, target_adjustment};
+use crate::http::handlers::ai_connection::{check, key, models};
+use crate::http::handlers::onboarding::{
+    ai_connection as onboarding_ai, body_stats, daily_target, pt_target, target_adjustment,
+};
+use crate::http::handlers::settings::ai_providers;
 use crate::http::handlers::{activity, context, onboarding, progress, registration, session, settings, thread};
 use crate::http::middleware::ensure_onboarded;
 
@@ -20,6 +24,7 @@ pub fn routes(route: &mut Router) {
         route.get("/onboarding", onboarding::show);
         route.get("/onboarding/body", body_stats::edit);
         route.put("/onboarding/body", body_stats::update);
+        route.get("/onboarding/ai", onboarding_ai::edit);
         route.get("/onboarding/daily-target", daily_target::show);
         route.post("/onboarding/daily-target", daily_target::store);
         route.get("/onboarding/daily-target/adjust", target_adjustment::create);
@@ -27,12 +32,18 @@ pub fn routes(route: &mut Router) {
         route.get("/onboarding/daily-target/pt", pt_target::create);
         route.post("/onboarding/daily-target/pt", pt_target::store);
 
+        route.put("/ai/key", key::update);
+        route.delete("/ai/key", key::destroy);
+        route.put("/ai/models", models::update);
+        route.post("/ai/check", check::store);
+
         route.middleware(ensure_onboarded).group(|route| {
             route.get("/", thread::show);
             route.get("/progress", progress::show);
             route.get("/context", context::show);
             route.get("/activity", activity::index);
             route.get("/settings", settings::show);
+            route.get("/settings/ai", ai_providers::show);
         });
     });
 

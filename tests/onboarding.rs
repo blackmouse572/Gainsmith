@@ -1,6 +1,6 @@
 mod support;
 
-use app::models::{BodyStats, DailyTarget, Estimate, Sex, TargetSource, User, WeighIn};
+use app::models::{AiConnection, BodyStats, DailyTarget, Estimate, Sex, TargetSource, User, WeighIn};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -97,7 +97,7 @@ async fn body_stats_record_the_first_weigh_in(app: Application) -> laravel::Resu
         .acting_as(&member)
         .form(body_form("58.5", "65"))
         .await
-        .assert_redirect_to("/onboarding/daily-target");
+        .assert_redirect_to("/onboarding/ai");
 
     let stats = BodyStats::of(member.id).await?.expect("body stats were saved");
     assert_eq!((stats.sex, stats.age, stats.goal_weight_kg), (Sex::Male, 24, 65.0));
@@ -120,9 +120,11 @@ async fn body_stats_record_the_first_weigh_in(app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// A Member who has done every step except the Daily Target.
 async fn member_with_body_stats() -> laravel::Result<User> {
     let member = User::factory().create().await?;
     create!(BodyStats::factory() { user_id: member.id }).await?;
+    create!(AiConnection::factory() { user_id: member.id }).await?;
     create!(WeighIn {
         user_id: member.id,
         weight_kg: 58.5,
@@ -149,7 +151,7 @@ async fn the_daily_target_page_explains_the_numbers(app: Application) -> laravel
         .equals("plan.estimate.protein_g", 110)
         .equals("plan.estimate.protein_g_per_kg", 1.9)
         .equals("plan.goal_weight_kg", 65.0)
-        .equals("progress.number", 2);
+        .equals("progress.number", 3);
 
     Ok(())
 }

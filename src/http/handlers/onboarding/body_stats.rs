@@ -4,6 +4,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
+use crate::http::handlers::onboarding;
 use crate::models::{BodyStats, Sex, User, WeighIn};
 use crate::onboarding::Step;
 
@@ -91,5 +92,5 @@ pub async fn update(
     })
     .await?;
 
-    Ok(Redirect::to(Step::DailyTarget.path()))
+    onboarding::show(Authenticated(member)).await
 }

@@ -19,6 +19,10 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
+        .with_errors(|errors, _| {
+            // Members paste AI keys into forms; a failed test must not park one in the session.
+            errors.dont_flash(["api_key"]);
+        })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
