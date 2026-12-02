@@ -27,6 +27,7 @@ export default function Thread({ messages, composer }: Props) {
     const [error, setError] = useState<string>();
     const [streamed, setStreamed] = useState<Record<number, string>>({});
     const end = useRef<HTMLDivElement>(null);
+    const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
     const reload = useCallback(() => router.reload({ only: ['messages'] }), []);
@@ -116,6 +117,7 @@ export default function Thread({ messages, composer }: Props) {
                                                 <ThreadCard
                                                     key={index}
                                                     card={card}
+                                                    fresh={!shownAtLoad.has(message.id)}
                                                     answerable={message === last && !sending}
                                                     onAnswer={send}
                                                 />
@@ -142,16 +144,18 @@ export default function Thread({ messages, composer }: Props) {
 
 function ThreadCard({
     card,
+    fresh,
     answerable,
     onAnswer,
 }: {
     card: CardData;
+    fresh: boolean;
     answerable: boolean;
     onAnswer: (text: string, answer: Answer) => void;
 }) {
     switch (card.type) {
         case 'weigh_in':
-            return <WeighInCard card={card} />;
+            return <WeighInCard card={card} fresh={fresh} />;
         case 'question':
             return (
                 <QuestionPrompt

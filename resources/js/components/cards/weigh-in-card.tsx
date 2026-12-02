@@ -1,15 +1,23 @@
 import { ArrowUturnCcwLeft } from '@gravity-ui/icons';
 import { router } from '@inertiajs/react';
-import { useState } from 'react';
+import NumberFlow from '@number-flow/react';
+import { useEffect, useState } from 'react';
 
 import type { WeighInCardData } from '@/components/thread/types';
 import { Button } from '@/components/ui/button';
-import { formatKg } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-/** Weigh-in Card: the logged weight, the change this week, the 7-day average, and Undo. */
-export function WeighInCard({ card }: { card: WeighInCardData }) {
+const kg = { maximumFractionDigits: 1 } as const;
+
+/**
+ * Weigh-in Card: the logged weight, the change this week, the 7-day average, and Undo. A Card that just arrived
+ * rolls its numbers in with number-flow; Cards already in the Thread show them still.
+ */
+export function WeighInCard({ card, fresh = false }: { card: WeighInCardData; fresh?: boolean }) {
     const [undoing, setUndoing] = useState(false);
+    const weight = useArrival(card.weight_kg, fresh);
+    const change = useArrival(card.change_week ?? 0, fresh);
+    const average = useArrival(card.average_7d, fresh);
 
     const undo = () =>
         router.post(`/activity/${card.activity_id}/undo`, undefined, {
@@ -33,7 +41,7 @@ export function WeighInCard({ card }: { card: WeighInCardData }) {
             <div className="flex flex-col gap-1.5 rounded-[14px] border bg-card p-3.5 shadow-xs dark:shadow-none">
                 <div className="flex items-baseline justify-between gap-2">
                     <div className="font-display text-4xl leading-none font-semibold tracking-tight tabular-nums">
-                        {formatKg(card.weight_kg)}
+                        <NumberFlow value={weight} format={kg} />
                         <small className="ml-1 text-lg font-medium tracking-normal text-muted-foreground">kg</small>
                     </div>
                     {card.change_week !== null && (
@@ -43,12 +51,17 @@ export function WeighInCard({ card }: { card: WeighInCardData }) {
                                 card.change_week >= 0 ? 'text-success' : 'text-muted-foreground',
                             )}
                         >
-                            {card.change_week > 0 ? '+' : ''}
-                            {formatKg(card.change_week)} kg this week
+                            <NumberFlow
+                                value={change}
+                                format={{ ...kg, signDisplay: 'exceptZero' }}
+                                suffix=" kg this week"
+                            />
                         </span>
                     )}
                 </div>
-                <span className="text-xs text-muted-foreground">7-day average {formatKg(card.average_7d)} kg</span>
+                <span className="text-xs text-muted-foreground">
+                    7-day average <NumberFlow value={average} format={kg} suffix=" kg" />
+                </span>
             </div>
             <div className="flex justify-end px-1.5 pt-2 pb-1">
                 {card.undone ? (
@@ -61,4 +74,12 @@ export function WeighInCard({ card }: { card: WeighInCardData }) {
             </div>
         </section>
     );
+}
+
+/** Starts at 0 when `animate` is set, then moves to `value` so NumberFlow rolls the digits in. */
+function useArrival(value: number, animate: boolean) {
+    const [shown, setShown] = useState(animate ? 0 : value);
+    useEffect(() => setShown(value), [value]);
+
+    return shown;
 }

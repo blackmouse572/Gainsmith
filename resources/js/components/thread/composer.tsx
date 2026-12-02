@@ -50,7 +50,7 @@ export function Composer({
                         onChange={(event) => setText(event.target.value)}
                         onKeyDown={sendOnEnter}
                         placeholder="Log a meal, weight or set…"
-                        className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2 text-base outline-none placeholder:text-muted-foreground"
+                        className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none bg-transparent py-2 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
                     />
                     <button
                         type="submit"

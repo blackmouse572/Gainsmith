@@ -22,6 +22,7 @@
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
         "@laravel/echo-react": "^2.6.3",
+        "@number-flow/react": "^0.6.2",
         "@tailwindcss/vite": "^4.3.3",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
