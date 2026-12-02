@@ -14,6 +14,7 @@ Planning. No app code yet.
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md): the domain language
+- [brand](brand): logo files, app icons and how to use them
 - [docs/adr](docs/adr): architecture decision records
   - [0001 Bring your own AI key](docs/adr/0001-bring-your-own-ai-key.md)
   - [0002 Decision model decides, main model generates](docs/adr/0002-jev-decides-main-model-generates.md)
