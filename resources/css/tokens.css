@@ -1,0 +1,84 @@
+/* Generated from the Doop canvas "Gym Tracker" (hLoXT4d5pl) by scripts/sync-tokens.mjs. Do not edit by hand. */
+
+@theme static {
+    --color-background: #f4f4f1;
+    --color-foreground: #141413;
+    --color-card: #ffffff;
+    --color-card-foreground: var(--color-foreground);
+    --color-popover: #ffffff;
+    --color-popover-foreground: var(--color-foreground);
+    --color-primary: #141413;
+    --color-primary-foreground: #ffffff;
+    --color-secondary: #e8e8e3;
+    --color-secondary-foreground: var(--color-foreground);
+    --color-muted: #ecece7;
+    --color-muted-foreground: #6a6a64;
+    --color-accent: #edede8;
+    --color-accent-foreground: var(--color-foreground);
+    --color-destructive: #b3261e;
+    --color-border: #dfdfd9;
+    --color-input: #d6d6cf;
+    --color-ring: #141413;
+    --color-plate: #e33a1c;
+    --color-plate-foreground: #ffffff;
+    --color-success: #1e7f4a;
+    --color-warning: #a86a00;
+    --color-chart-1: var(--color-plate);
+    --color-chart-2: var(--color-foreground);
+    --color-chart-3: #9a9a93;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 20px;
+    --radius-full: 999px;
+    --spacing-1: 4px;
+    --spacing-2: 8px;
+    --spacing-3: 12px;
+    --spacing-4: 16px;
+    --spacing-5: 20px;
+    --spacing-6: 24px;
+    --spacing-8: 32px;
+    --spacing-12: 48px;
+    --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Space Grotesk', 'Geist', sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, monospace;
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --text-xs: 12px;
+    --text-sm: 14px;
+    --text-base: 16px;
+    --text-lg: 18px;
+    --text-xl: 22px;
+    --text-2xl: 28px;
+    --text-3xl: 40px;
+    --text-4xl: 56px;
+    --leading-tight: 1.1;
+    --leading-normal: 1.45;
+    --tracking-tight: -0.02em;
+    --tracking-wide: 0.06em;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --color-background: #0e0e0d;
+        --color-foreground: #f1f1ec;
+        --color-card: #181817;
+        --color-popover: #1c1c1a;
+        --color-primary: #f1f1ec;
+        --color-primary-foreground: #141413;
+        --color-secondary: #262624;
+        --color-muted: #202020;
+        --color-muted-foreground: #9c9c95;
+        --color-accent: #2a2a27;
+        --color-destructive: #f2604f;
+        --color-border: #2e2e2b;
+        --color-input: #363633;
+        --color-ring: #d9d9d2;
+        --color-plate: #ff5b3d;
+        --color-success: #4cc584;
+        --color-warning: #e8a93a;
+        --color-chart-3: #6e6e68;
+    }
+}
