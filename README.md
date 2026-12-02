@@ -13,7 +13,8 @@ Planning. No app code yet.
 
 ## Docs
 
+- [GLOSSARY.md](GLOSSARY.md): the domain language
 - [docs/adr](docs/adr): architecture decision records
-  - 0001 Bring your own AI key (to be added)
-  - 0002 Decision model decides, main model generates (to be added)
+  - [0001 Bring your own AI key](docs/adr/0001-bring-your-own-ai-key.md)
+  - [0002 Decision model decides, main model generates](docs/adr/0002-jev-decides-main-model-generates.md)
   - [0003 Context page and UI stack](docs/adr/0003-context-page-and-ui-stack.md)
