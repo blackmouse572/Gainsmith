@@ -1,8 +1,9 @@
 import { CloudArrowUpIn, Picture, Sparkles } from '@gravity-ui/icons';
+import NumberFlow from '@number-flow/react';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 
 import { type Body, type DailyTarget, shortDate, targetMeta } from '@/components/context/types';
-import { formatKg, formatNumber } from '@/lib/format';
+import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** One Context section: a small uppercase heading with an optional count and action, then its content. */
@@ -35,7 +36,7 @@ export function DailyTargetRows({ target }: { target: DailyTarget }) {
     const meta = targetMeta(target);
 
     return (
-        <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+        <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-soft">
             <Row title={`${formatNumber(target.calories)} kcal a day`} meta={meta} />
             <Row title={`${formatNumber(target.protein_g)} g protein a day`} meta={meta} />
         </div>
@@ -51,26 +52,33 @@ function Row({ title, meta }: { title: string; meta: string }) {
     );
 }
 
-/** Body stats as a grid of figures: four with labels on the page, three compact ones in the WorkPanel. */
+interface Cell {
+    value: number;
+    suffix?: string;
+    signed?: boolean;
+    label: string;
+}
+
+/** Body stats as a grid of figures that roll to new values (NumberFlow): four on the page, three compact in the WorkPanel. */
 export function BodyGrid({ body, compact = false }: { body: Body; compact?: boolean }) {
     const averaged = body.weigh_ins_this_week > 1;
-    const change = body.weight_kg - body.started_kg;
-    const signedChange = `${change > 0 ? '+' : change < 0 ? '−' : ''}${formatKg(Math.abs(change))}`;
+    const change = Math.round((body.weight_kg - body.started_kg) * 10) / 10;
 
-    const cells = compact
+    const cells: Cell[] = compact
         ? [
-              { value: formatKg(body.weight_kg), label: averaged ? 'kg · 7-day avg' : 'kg · latest' },
-              { value: formatKg(body.height_cm), label: 'cm' },
-              { value: formatKg(body.goal_weight_kg), label: 'kg goal' },
+              { value: body.weight_kg, label: averaged ? 'kg · 7-day avg' : 'kg · latest' },
+              { value: body.height_cm, label: 'cm' },
+              { value: body.goal_weight_kg, label: 'kg goal' },
           ]
         : [
               {
-                  value: `${formatKg(body.weight_kg)} kg`,
+                  value: body.weight_kg,
+                  suffix: ' kg',
                   label: averaged ? '7-day average' : `Latest Weigh-in · ${shortDate(body.weighed_at)}`,
               },
-              { value: `${formatKg(body.height_cm)} cm`, label: 'Height' },
-              { value: `${signedChange} kg`, label: `Since you started, ${shortDate(body.started_at)}` },
-              { value: `${formatKg(body.goal_weight_kg)} kg`, label: 'Goal' },
+              { value: body.height_cm, suffix: ' cm', label: 'Height' },
+              { value: change, suffix: ' kg', signed: true, label: `Since you started, ${shortDate(body.started_at)}` },
+              { value: body.goal_weight_kg, suffix: ' kg', label: 'Goal' },
           ];
 
     return (
@@ -83,7 +91,7 @@ export function BodyGrid({ body, compact = false }: { body: Body; compact?: bool
             {cells.map((cell) => (
                 <div
                     key={cell.label}
-                    className={cn('flex flex-col bg-card', compact ? 'gap-1.5 px-3 py-3' : 'gap-2.5 px-3.5 py-4')}
+                    className={cn('flex flex-col bg-soft', compact ? 'gap-1.5 px-3 py-3' : 'gap-2.5 px-3.5 py-4')}
                 >
                     <dd
                         className={cn(
@@ -91,7 +99,11 @@ export function BodyGrid({ body, compact = false }: { body: Body; compact?: bool
                             compact ? 'text-lg' : 'text-xl',
                         )}
                     >
-                        {cell.value}
+                        <NumberFlow
+                            value={cell.value}
+                            suffix={cell.suffix}
+                            format={{ maximumFractionDigits: 1, signDisplay: cell.signed ? 'exceptZero' : 'auto' }}
+                        />
                     </dd>
                     <dt className="order-last text-xs text-muted-foreground">{cell.label}</dt>
                 </div>

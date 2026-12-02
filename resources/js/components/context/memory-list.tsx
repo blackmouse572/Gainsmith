@@ -30,7 +30,7 @@ export function MemoryList({
     if (shown.length === 0 && editing !== 'new') return null;
 
     return (
-        <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+        <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-soft">
             {editing === 'new' && <MemoryEditor onClose={close} />}
             {shown.map((memory) =>
                 editing === memory.id ? (
