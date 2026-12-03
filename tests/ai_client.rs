@@ -1,7 +1,8 @@
 //! The live OpenRouter and DeepSeek client, against recorded-shape responses. No real network.
 
 use app::ai::{
-    AiClient, AiError, Credentials, Decision, Generation, Image, JEV, Message, Provider, ProviderClient, Tool,
+    AiClient, AiError, Chunk, Credentials, Decision, Generation, Image, JEV, Message, Provider, ProviderClient, Tool,
+    Usage,
 };
 use laravel::http::client;
 use laravel::stream::TryStreamExt;
@@ -96,15 +97,45 @@ async fn provider_errors_keep_their_message(_app: Application) -> laravel::Resul
     let _http = client::fake().with(
         "openrouter.ai/api/v1/key",
         client::response()
-            .status(402)
-            .json(json!({ "error": { "message": "Insufficient credits" } })),
+            .status(429)
+            .json(json!({ "error": { "message": "Rate limit exceeded" } })),
     );
 
-    let error = ProviderClient.check(&open_router()).await.expect_err("out of credits");
+    let error = ProviderClient.check(&open_router()).await.expect_err("rate limited");
     assert_eq!(
         error.to_string(),
-        "OpenRouter returned an error (402): Insufficient credits"
+        "OpenRouter returned an error (429): Rate limit exceeded"
     );
+    assert!(!error.needs_new_key());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_empty_account_needs_the_member(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "api.deepseek.com/chat/completions",
+        client::response()
+            .status(402)
+            .json(json!({ "error": { "message": "Insufficient Balance" } })),
+    );
+    let generation = Generation {
+        system: "Be brief.".into(),
+        messages: vec![Message::user("hi")],
+        tools: vec![],
+    };
+
+    let error = ProviderClient
+        .generate(&deep_seek(), "deepseek-flash", &generation)
+        .await
+        .expect_err("out of credit");
+    assert!(matches!(
+        error,
+        AiError::OutOfCredit {
+            provider: Provider::DeepSeek
+        }
+    ));
+    assert!(error.needs_new_key());
 
     Ok(())
 }
@@ -138,6 +169,14 @@ async fn jev_decides_with_probabilities(_app: Application) -> laravel::Result<()
 
     assert_eq!(decided.choice, "weigh_in");
     assert_eq!(decided.confidence(), 0.93);
+    assert_eq!(
+        decided.usage,
+        Usage {
+            input_tokens: 120,
+            output_tokens: 0,
+            cost: Some(0.0001)
+        }
+    );
     http.assert_sent(|request| {
         let body = request.data();
         body["model"] == JEV
@@ -238,13 +277,14 @@ async fn generation_sends_photos_and_reads_tool_calls(_app: Application) -> lara
 
 #[laravel::test]
 async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Result<()> {
-    let _http = client::fake().with(
+    let http = client::fake().with(
         "openrouter.ai/api/v1/chat/completions",
         client::response()
             .header("content-type", "text/event-stream")
             .body(concat!(
                 "data: {\"choices\":[{\"delta\":{\"content\":\"Nice \"}}]}\n\n",
                 "data: {\"choices\":[{\"delta\":{\"content\":\"lift!\"}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":3,\"cost\":0.00017}}\n\n",
                 "data: [DONE]\n\n",
             )),
     );
@@ -254,13 +294,25 @@ async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Resul
         tools: vec![],
     };
 
-    let chunks: Vec<String> = ProviderClient
+    let chunks: Vec<Chunk> = ProviderClient
         .stream(&open_router(), "anthropic/claude-sonnet-4.5", &generation)
         .await?
         .try_collect()
         .await?;
 
-    assert_eq!(chunks, ["Nice ", "lift!"]);
+    assert_eq!(
+        chunks,
+        [
+            Chunk::Text("Nice ".into()),
+            Chunk::Text("lift!".into()),
+            Chunk::Usage(Usage {
+                input_tokens: 42,
+                output_tokens: 3,
+                cost: Some(0.00017)
+            }),
+        ]
+    );
+    http.assert_sent(|request| request.data()["stream_options"]["include_usage"] == true);
 
     Ok(())
 }

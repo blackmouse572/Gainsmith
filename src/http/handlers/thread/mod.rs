@@ -14,7 +14,7 @@ const RECENT: u64 = 50;
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Thread"));
 
-    let messages = with_undone_cards(Message::thread_of(member.id, RECENT).await?).await?;
+    let messages = with_fixed_key_cards(with_undone_cards(Message::thread_of(member.id, RECENT).await?).await?).await?;
     let composer = Composer {
         model: AiConnection::of(member.id)
             .await?
@@ -40,7 +40,7 @@ async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Me
         .flat_map(|message| message.cards.iter())
         .filter_map(|card| match card {
             Card::WeighIn(card) => Some(card.activity_id),
-            Card::Question(_) => None,
+            Card::Question(_) | Card::FixAiKey(_) => None,
         })
         .collect();
     if activity_ids.is_empty() {
@@ -58,6 +58,25 @@ async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Me
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
         if let Card::WeighIn(card) = card {
             card.undone = undone.contains(&card.activity_id);
+        }
+    }
+
+    Ok(messages)
+}
+
+/// Marks the Fix your AI key Cards whose message no longer waits for a key, because the Member fixed it.
+async fn with_fixed_key_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
+    let Some(member_id) = messages.first().map(|message| message.user_id) else {
+        return Ok(messages);
+    };
+    let waiting: Vec<i64> = Message::awaiting_key_of(member_id)
+        .await?
+        .into_iter()
+        .map(|message| message.id)
+        .collect();
+    for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
+        if let Card::FixAiKey(card) = card {
+            card.fixed = !waiting.contains(&card.message_id);
         }
     }
 

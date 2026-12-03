@@ -8,7 +8,8 @@ use async_trait::async_trait;
 use laravel::stream::{self, StreamExt};
 
 use super::{
-    AiClient, AiError, CatalogueModel, Credentials, Decided, Decision, Generated, Generation, Provider, TextStream,
+    AiClient, AiError, CatalogueModel, Chunk, Credentials, Decided, Decision, Generated, Generation, Provider,
+    TextStream, Usage,
 };
 
 /// What the app asked the fake, in order.
@@ -24,6 +25,8 @@ pub enum FakeCall {
 #[derive(Default)]
 pub struct FakeAi {
     rejected_keys: Mutex<Vec<String>>,
+    empty_keys: Mutex<Vec<String>>,
+    spend: Mutex<Usage>,
     decisions: Mutex<VecDeque<Option<Decided>>>,
     replies: Mutex<VecDeque<Generated>>,
     calls: Mutex<Vec<FakeCall>>,
@@ -40,12 +43,25 @@ impl FakeAi {
         self
     }
 
+    /// Answers every call but `check` for this key with a 402, as a provider does when the credit runs out.
+    pub fn out_of_credit(self, key: &str) -> Self {
+        self.empty_keys.lock().unwrap().push(key.to_owned());
+        self
+    }
+
+    /// Every decision, generation and stream reports spending this.
+    pub fn spends(self, usage: Usage) -> Self {
+        *self.spend.lock().unwrap() = usage;
+        self
+    }
+
     /// Queues the next decision: `choice` with `probability`, the rest shared among the other options.
     pub fn decides(self, choice: &str, probability: f64) -> Self {
         let probabilities = BTreeMap::from([(choice.to_owned(), probability)]);
         self.decisions.lock().unwrap().push_back(Some(Decided {
             choice: choice.to_owned(),
             probabilities,
+            usage: Usage::default(),
         }));
         self
     }
@@ -81,6 +97,17 @@ impl FakeAi {
         Ok(())
     }
 
+    fn charges(&self, credentials: &Credentials) -> Result<Usage, AiError> {
+        self.rejects(credentials)?;
+        if self.empty_keys.lock().unwrap().contains(&credentials.key) {
+            return Err(AiError::OutOfCredit {
+                provider: credentials.provider,
+            });
+        }
+
+        Ok(*self.spend.lock().unwrap())
+    }
+
     /// A small catalogue per provider: models that can and can't be the main model.
     pub fn catalogue_for(provider: Provider) -> Vec<CatalogueModel> {
         match provider {
@@ -100,9 +127,12 @@ impl FakeAi {
             ],
             Provider::DeepSeek => vec![
                 CatalogueModel::new("deepseek-flash", "DeepSeek Flash")
+                    .priced(0.3, 1.2)
                     .sees_photos()
                     .uses_tools(),
-                CatalogueModel::new("deepseek-chat", "DeepSeek Chat").uses_tools(),
+                CatalogueModel::new("deepseek-chat", "DeepSeek Chat")
+                    .priced(0.28, 0.42)
+                    .uses_tools(),
             ],
         }
     }
@@ -136,7 +166,7 @@ impl AiClient for FakeAi {
             model: model.to_owned(),
             question: decision.question.clone(),
         });
-        self.rejects(credentials)?;
+        let usage = self.charges(credentials)?;
 
         let Some(mut decided) = self
             .decisions
@@ -151,6 +181,7 @@ impl AiClient for FakeAi {
         for option in &decision.options {
             decided.probabilities.entry(option.key.clone()).or_insert(rest);
         }
+        decided.usage = usage;
 
         Ok(Some(decided))
     }
@@ -164,9 +195,12 @@ impl AiClient for FakeAi {
         self.record(FakeCall::Generate {
             model: model.to_owned(),
         });
-        self.rejects(credentials)?;
+        let usage = self.charges(credentials)?;
 
-        Ok(self.replies.lock().unwrap().pop_front().unwrap_or_default())
+        let mut generated = self.replies.lock().unwrap().pop_front().unwrap_or_default();
+        generated.usage = usage;
+
+        Ok(generated)
     }
 
     async fn stream(
@@ -178,12 +212,18 @@ impl AiClient for FakeAi {
         self.record(FakeCall::Stream {
             model: model.to_owned(),
         });
-        self.rejects(credentials)?;
+        let usage = self.charges(credentials)?;
 
         let text = self.replies.lock().unwrap().pop_front().unwrap_or_default().text;
-        let words: Vec<Result<String, AiError>> = text.split_inclusive(' ').map(|word| Ok(word.to_owned())).collect();
+        let mut chunks: Vec<Result<Chunk, AiError>> = text
+            .split_inclusive(' ')
+            .map(|word| Ok(Chunk::Text(word.to_owned())))
+            .collect();
+        if !usage.is_empty() {
+            chunks.push(Ok(Chunk::Usage(usage)));
+        }
 
-        Ok(stream::iter(words).boxed())
+        Ok(stream::iter(chunks).boxed())
     }
 }
 
@@ -194,5 +234,6 @@ fn first_option(decision: &Decision) -> Option<Decided> {
     Some(Decided {
         choice: option.key.clone(),
         probabilities: BTreeMap::from([(option.key.clone(), 1.0)]),
+        usage: Usage::default(),
     })
 }

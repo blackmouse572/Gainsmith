@@ -25,6 +25,20 @@ export type ConnectionPage = {
     catalogue_error: string | null;
 };
 
+export type UsagePurpose = 'message' | 'meal_photo' | 'check_in';
+
+/** This month's estimated spend on the Member's current provider, in US dollars. */
+export type MonthOfUsage = {
+    month: string;
+    provider: Provider;
+    cost: number;
+    cost_per_day: number;
+    tokens: number;
+    tokens_per_day: number;
+    lines: { purpose: UsagePurpose; count: number; cost: number }[];
+    partly_priced: boolean;
+};
+
 export const providers: Record<
     Provider,
     { name: string; pitch: string; keysUrl: string; keysLabel: string; privacyUrl: string }

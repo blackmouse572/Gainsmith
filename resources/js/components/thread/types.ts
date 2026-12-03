@@ -20,7 +20,15 @@ export type QuestionCardData = {
     about_id: number;
 };
 
-export type CardData = WeighInCardData | QuestionCardData;
+export type FixAiKeyCardData = {
+    type: 'fix_ai_key';
+    title: string;
+    text: string;
+    message_id: number;
+    fixed: boolean;
+};
+
+export type CardData = WeighInCardData | QuestionCardData | FixAiKeyCardData;
 
 export type ThreadMessage = {
     id: number;

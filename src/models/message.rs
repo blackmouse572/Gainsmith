@@ -17,6 +17,9 @@ pub struct Message {
     pub about_id: Option<i64>,
     #[default]
     pub cards: Json<Vec<Card>>,
+    /// The provider refused the Member's key; the message runs again once the key works.
+    #[default]
+    pub awaiting_key: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -33,6 +36,16 @@ impl Message {
         messages.reverse();
 
         Ok(messages)
+    }
+
+    /// The Member's messages kept back by a key failure, oldest first.
+    pub async fn awaiting_key_of(member_id: i64) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::user_id.eq(member_id))
+            .filter(Self::awaiting_key.eq(true))
+            .order_by(Self::id.asc())
+            .get()
+            .await
     }
 }
 
@@ -119,6 +132,7 @@ impl Intent {
 pub enum Card {
     WeighIn(WeighInCard),
     Question(QuestionCard),
+    FixAiKey(FixAiKeyCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -133,6 +147,7 @@ impl<'de> Deserialize<'de> for Card {
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
             "question" => serde_json::from_value(value).map(Card::Question),
+            "fix_ai_key" => serde_json::from_value(value).map(Card::FixAiKey),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -166,4 +181,16 @@ pub struct QuestionCard {
 pub struct QuestionOption {
     pub label: String,
     pub intent: Intent,
+}
+
+/// The provider rejected the key or ran out of credit. Links to Settings; the message is kept to retry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FixAiKeyCard {
+    pub title: String,
+    pub text: String,
+    /// The Member message waiting for a working key.
+    pub message_id: i64,
+    /// The key works again and the message has been sent back to the agent.
+    #[serde(default)]
+    pub fixed: bool,
 }

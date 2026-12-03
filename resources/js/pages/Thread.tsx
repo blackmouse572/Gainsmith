@@ -3,6 +3,7 @@ import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { FixKeyCard } from '@/components/cards/fix-key-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
@@ -164,6 +165,8 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'fix_ai_key':
+            return <FixKeyCard card={card} />;
     }
 }
 

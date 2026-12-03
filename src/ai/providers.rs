@@ -10,8 +10,8 @@ use laravel::stream::{StreamExt, TryStreamExt, try_stream};
 use serde_json::{Value, json};
 
 use super::{
-    AiClient, AiError, CatalogueModel, Credentials, Decided, Decision, Generated, Generation, Image, JEV, Provider,
-    Role, TextStream, ToolCall, Usage,
+    AiClient, AiError, CatalogueModel, Chunk, Credentials, Decided, Decision, Generated, Generation, Image, JEV,
+    Provider, Role, TextStream, ToolCall, Usage,
 };
 
 /// The live client, for whichever provider the Member's credentials name.
@@ -54,6 +54,9 @@ fn failure(provider: Provider, response: &Response) -> AiError {
     let status = response.status().as_u16();
     if status == 401 || status == 403 {
         return AiError::Rejected { provider, status };
+    }
+    if status == 402 {
+        return AiError::OutOfCredit { provider };
     }
 
     let body: Value = response.json().unwrap_or_default();
@@ -158,7 +161,11 @@ impl AiClient for ProviderClient {
                 }
                 let chunk: Value = event.json().map_err(|_| AiError::Malformed { provider })?;
                 if let Some(text) = chunk["choices"][0]["delta"]["content"].as_str().filter(|text| !text.is_empty()) {
-                    yield text.to_owned();
+                    yield Chunk::Text(text.to_owned());
+                }
+                let usage = usage_of(&chunk["usage"]);
+                if !usage.is_empty() {
+                    yield Chunk::Usage(usage);
                 }
             }
         };
@@ -216,9 +223,10 @@ fn deep_seek_model(id: &str) -> CatalogueModel {
         .join(" ");
     let model = CatalogueModel::new(id, &name);
 
+    // Peak-hour prices from api-docs.deepseek.com/quick_start/pricing, so the usage estimate errs high.
     match id {
-        "deepseek-flash" => model.sees_photos().uses_tools(),
-        "deepseek-chat" => model.uses_tools(),
+        "deepseek-flash" => model.priced(0.3, 1.2).sees_photos().uses_tools(),
+        "deepseek-chat" => model.priced(0.28, 0.42).uses_tools(),
         _ => model,
     }
 }
@@ -263,7 +271,11 @@ async fn decide_with_jev(
         .filter_map(|(key, probability)| Some((key.clone(), probability.as_f64()?)))
         .collect();
 
-    Ok(Some(Decided { choice, probabilities }))
+    Ok(Some(Decided {
+        choice,
+        probabilities,
+        usage: usage_of(&body["usage"]),
+    }))
 }
 
 /// Chat models have no probabilities of their own, so they report a confidence for their pick.
@@ -299,7 +311,7 @@ async fn decide_with_chat(
         provider,
         &send(provider, api(credentials).post("/chat/completions").json(body)).await?,
     )?;
-    let text = read_completion(provider, &reply)?.text;
+    let Generated { text, usage, .. } = read_completion(provider, &reply)?;
     let Ok(picked) = serde_json::from_str::<Value>(&text) else {
         return Ok(None);
     };
@@ -326,6 +338,7 @@ async fn decide_with_chat(
     Ok(Some(Decided {
         choice: choice.to_owned(),
         probabilities,
+        usage,
     }))
 }
 
@@ -352,6 +365,9 @@ fn chat_body(model: &str, generation: &Generation, stream: bool) -> Value {
     }));
 
     let mut body = json!({ "model": model, "messages": messages, "stream": stream });
+    if stream {
+        body["stream_options"] = json!({ "include_usage": true });
+    }
     if !generation.tools.is_empty() {
         body["tools"] = generation
             .tools
@@ -394,9 +410,17 @@ fn read_completion(provider: Provider, body: &Value) -> Result<Generated, AiErro
     Ok(Generated {
         text: message["content"].as_str().unwrap_or_default().to_owned(),
         tool_calls,
-        usage: Usage {
-            input_tokens: body["usage"]["prompt_tokens"].as_u64().unwrap_or_default(),
-            output_tokens: body["usage"]["completion_tokens"].as_u64().unwrap_or_default(),
-        },
+        usage: usage_of(&body["usage"]),
     })
+}
+
+/// Chat completions name tokens prompt and completion; Jev names them input and output. OpenRouter adds the cost.
+fn usage_of(usage: &Value) -> Usage {
+    let tokens = |names: [&str; 2]| names.iter().find_map(|name| usage[*name].as_u64()).unwrap_or_default();
+
+    Usage {
+        input_tokens: tokens(["prompt_tokens", "input_tokens"]),
+        output_tokens: tokens(["completion_tokens", "output_tokens"]),
+        cost: usage["cost"].as_f64(),
+    }
 }

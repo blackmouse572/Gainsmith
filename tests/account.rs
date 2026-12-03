@@ -18,14 +18,14 @@ async fn owned_rows(member: &User) -> laravel::Result<usize> {
         .await?;
     let ai = AiConnection::of(member.id).await?.map_or(0, |_| 1);
     let mut thread = 0;
-    for table in ["messages", "activities"] {
+    for table in ["messages", "activities", "ai_usage"] {
         thread += db::table(table).filter(col("user_id").eq(member.id)).count().await?;
     }
 
     Ok((body_stats + weigh_ins + daily_targets + thread) as usize + ai)
 }
 
-/// A Thread message and the Activity item it logged.
+/// A Thread message, the Activity item it logged and the AI usage it cost.
 async fn post_in_the_thread(member: &User) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
     db::table("messages")
@@ -50,6 +50,19 @@ async fn post_in_the_thread(member: &User) -> laravel::Result<()> {
             subject_type: "weigh_in",
             subject_id: 1,
             summary: "Weigh-in 58.9 kg",
+            created_at: now,
+            updated_at: now,
+        })
+        .await?;
+    db::table("ai_usage")
+        .insert(values! {
+            user_id: member.id,
+            message_id: message_id,
+            provider: "open_router",
+            model: "anthropic/claude-sonnet-4.5",
+            purpose: "message",
+            input_tokens: 900,
+            output_tokens: 40,
             created_at: now,
             updated_at: now,
         })
@@ -79,7 +92,7 @@ async fn deleting_the_account_removes_the_member_and_everything_they_own(app: Ap
     let someone_else = onboarded_member().await?;
     post_in_the_thread(&member).await?;
     post_in_the_thread(&someone_else).await?;
-    assert_eq!(owned_rows(&member).await?, 6);
+    assert_eq!(owned_rows(&member).await?, 7);
     // A session on another device.
     db::table("sessions")
         .insert(values! {
@@ -104,7 +117,7 @@ async fn deleting_the_account_removes_the_member_and_everything_they_own(app: Ap
     assert_eq!(owned_rows(&member).await?, 0);
 
     app.assert_database_has("users", json!({ "id": someone_else.id })).await;
-    assert_eq!(owned_rows(&someone_else).await?, 6);
+    assert_eq!(owned_rows(&someone_else).await?, 7);
 
     Ok(())
 }

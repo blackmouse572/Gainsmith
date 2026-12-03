@@ -125,6 +125,7 @@ impl Decision {
 pub struct Decided {
     pub choice: String,
     pub probabilities: BTreeMap<String, f64>,
+    pub usage: Usage,
 }
 
 impl Decided {
@@ -191,10 +192,26 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Tokens a call spent, and its cost in US dollars when the provider reports one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    pub cost: Option<f64>,
+}
+
+impl Usage {
+    pub fn tokens(input_tokens: u64, output_tokens: u64) -> Self {
+        Self {
+            input_tokens,
+            output_tokens,
+            cost: None,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.input_tokens == 0 && self.output_tokens == 0 && self.cost.is_none()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -208,6 +225,8 @@ pub struct Generated {
 pub enum AiError {
     #[error("{} rejected this key ({status}). It may be cut short: copy the whole key and paste it again.", provider.name())]
     Rejected { provider: Provider, status: u16 },
+    #[error("{} says your credit has run out. Top it up, then test the connection.", provider.name())]
+    OutOfCredit { provider: Provider },
     #[error("{} returned an error ({status}): {message}", provider.name())]
     Provider {
         provider: Provider,
@@ -220,7 +239,21 @@ pub enum AiError {
     Malformed { provider: Provider },
 }
 
-pub type TextStream = BoxStream<'static, Result<String, AiError>>;
+impl AiError {
+    /// Only the Member can fix these, in Settings: the key is wrong or the account is empty.
+    pub fn needs_new_key(&self) -> bool {
+        matches!(self, AiError::Rejected { .. } | AiError::OutOfCredit { .. })
+    }
+}
+
+/// A piece of a streamed reply: text as it is written, then what the reply spent.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Chunk {
+    Text(String),
+    Usage(Usage),
+}
+
+pub type TextStream = BoxStream<'static, Result<Chunk, AiError>>;
 
 #[async_trait]
 pub trait AiClient: Send + Sync {
@@ -246,7 +279,7 @@ pub trait AiClient: Send + Sync {
         generation: &Generation,
     ) -> Result<Generated, AiError>;
 
-    /// The reply's text as it is written.
+    /// The reply's text as it is written, ending with its usage when the provider reports it.
     async fn stream(
         &self,
         credentials: &Credentials,

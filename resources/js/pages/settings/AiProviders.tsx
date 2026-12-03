@@ -6,12 +6,13 @@ import { DataNotice } from '@/components/ai/data-notice';
 import { KeyForm } from '@/components/ai/key-form';
 import { ModelChoices } from '@/components/ai/model-choices';
 import { ProviderCard } from '@/components/ai/provider-card';
-import { type ConnectionPage, type Provider, providers } from '@/components/ai/types';
+import { type ConnectionPage, type MonthOfUsage, type Provider, providers } from '@/components/ai/types';
+import { UsageSummary } from '@/components/ai/usage-summary';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
 import { formatCheckedAt } from '@/lib/format';
 
-export default function AiProviders({ ai }: { ai: ConnectionPage }) {
+export default function AiProviders({ ai, usage }: { ai: ConnectionPage; usage: MonthOfUsage | null }) {
     const connection = ai.connection;
     // A provider whose key form is open: a replacement key, or a switch to the other provider.
     const [editing, setEditing] = useState<Provider | null>(null);
@@ -142,6 +143,15 @@ export default function AiProviders({ ai }: { ai: ConnectionPage }) {
                             It runs on every message, so it makes up most of the cost.
                         </div>
                     </SettingsGroup>
+
+                    {usage && (
+                        <SettingsGroup
+                            title="Usage"
+                            description={`An estimate of what your key has spent through Gainsmith. You pay ${providers[connection.provider].name} directly.`}
+                        >
+                            <UsageSummary usage={usage} />
+                        </SettingsGroup>
+                    )}
 
                     <DataNotice provider={connection.provider} />
                 </>

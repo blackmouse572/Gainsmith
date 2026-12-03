@@ -12,6 +12,22 @@ pub struct ProcessMessage {
     pub message: Message,
 }
 
+impl ProcessMessage {
+    /// Sends the messages a key failure kept back to the agent again, once the Member's key works.
+    pub async fn retry_awaiting_key(member_id: i64) -> laravel::Result<()> {
+        for mut message in Message::awaiting_key_of(member_id).await? {
+            update!(message {
+                awaiting_key: false,
+                status: Status::Pending
+            })
+            .await?;
+            ProcessMessage { message }.dispatch().await?;
+        }
+
+        Ok(())
+    }
+}
+
 #[job(name = "thread.process_message")]
 impl ProcessMessage {
     async fn handle(self, ai: Inject<dyn AiClient>) -> laravel::Result<()> {
@@ -31,7 +47,8 @@ impl ProcessMessage {
             cards: (laravel::db::Json(cards)),
         })
         .await?;
-        update!(message { status }).await?;
+        let awaiting_key = reply.awaiting_key;
+        update!(message { status, awaiting_key }).await?;
 
         live::updated(member.id, message.id).await
     }
