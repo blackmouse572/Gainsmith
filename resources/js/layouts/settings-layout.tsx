@@ -1,12 +1,15 @@
 import { Link, usePage } from '@inertiajs/react';
-import { PlugConnection } from '@gravity-ui/icons';
+import { PlugConnection, Person } from '@gravity-ui/icons';
 import type { ReactNode } from 'react';
 
 import { AppLayout } from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
 
-// Later tickets add Preferences, Targets and check-ins, and Account and data.
-const sections = [{ group: 'Coach', items: [{ title: 'AI providers', href: '/settings/ai', icon: PlugConnection }] }];
+// Later tickets add Preferences, and Targets and check-ins.
+const sections = [
+    { group: 'Coach', items: [{ title: 'AI providers', href: '/settings/ai', icon: PlugConnection }] },
+    { group: 'Account', items: [{ title: 'Account and data', href: '/settings/account', icon: Person }] },
+];
 
 /** Settings: a section list beside the open section, after the sectioned Settings design. */
 export function SettingsLayout({
