@@ -48,12 +48,12 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                             badge={exercise.new ? 'New' : undefined}
                         />
                     ))}
-                    {card.planned?.missed.map((exercise, index) => (
+                    {card.planned?.remaining.map((exercise, index) => (
                         <SetRow
-                            key={`missed-${index}`}
+                            key={`planned-${index}`}
                             exercise={exercise.name}
                             sets={setsLabel(exercise)}
-                            status="missed"
+                            status="planned"
                         />
                     ))}
                 </SetRows>

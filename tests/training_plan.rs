@@ -472,7 +472,15 @@ async fn whats_today_without_a_plan_asks_for_one(app: Application) -> laravel::R
 
 #[laravel::test]
 async fn a_workout_card_shows_planned_against_done(app: Application) -> laravel::Result<()> {
-    fake_ai(&app, FakeAi::new().decides("workout", 0.93));
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.93)
+            .decides("nothing", 0.9)
+            .decides("workout", 0.93)
+            .decides("nothing", 0.9)
+            .decides("new", 0.95),
+    );
     let member = onboarded_member().await?;
     let legs = PlanDraft {
         name: "Legs".into(),
@@ -514,13 +522,23 @@ async fn a_workout_card_shows_planned_against_done(app: Application) -> laravel:
     };
     let planned = card.planned.as_ref().expect("planned against done");
     assert_eq!((planned.done, planned.total), (1, 2));
-    assert_eq!(planned.missed[0].name, "Leg press");
+    assert_eq!(planned.remaining[0].name, "Leg press");
 
     let workout = Workout::find_or_fail(card.workout_id).await?;
     let monday = PlannedDay::for_day(member.id, "2026-12-07".parse()?)
         .await?
         .expect("Legs");
     assert_eq!(workout.planned_day_id, Some(monday.id));
+
+    // A second Workout later that Day counts the squats already done.
+    app.travel_to("2026-12-07T12:00:00Z".parse::<Timestamp>()?);
+    let reply = send(&app, &member, "leg press 100 for 12, 12, 12").await?;
+    let Some(Card::Workout(card)) = reply.cards.first() else {
+        panic!("expected a Workout Card, got {:?}", reply.cards);
+    };
+    let planned = card.planned.as_ref().expect("planned against done");
+    assert_eq!((planned.done, planned.total), (2, 2));
+    assert!(planned.remaining.is_empty());
 
     Ok(())
 }

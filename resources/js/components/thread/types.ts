@@ -82,7 +82,7 @@ export type WorkoutCardData = {
     day: string;
     exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
     note: string | null;
-    planned: { day_name: string; done: number; total: number; missed: ExerciseTarget[] } | null;
+    planned: { day_name: string; done: number; total: number; remaining: ExerciseTarget[] } | null;
     undone: boolean;
 };
 

@@ -3,6 +3,8 @@
 
 use laravel::db;
 use laravel::model::create;
+use laravel::prelude::*;
+use laravel::time::Dates;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -393,7 +395,7 @@ async fn record(
     .await?;
 
     let planned = match &planned_day {
-        Some(planned_day) => Some(progress(member.id, planned_day, &exercises).await?),
+        Some(planned_day) => Some(progress(member, planned_day, &workout, &exercises).await?),
         None => None,
     };
     let card = WorkoutCard {
@@ -424,29 +426,54 @@ async fn record(
     Ok(Reply::new(text(&card)).card(Card::Workout(card)))
 }
 
-/// Matches the Planned Day's exercises to the logged ones through the Member's Exercise names and aliases.
+/// Matches the Planned Day's exercises to this Workout and to earlier Workouts on the same Day and Planned Day,
+/// through the Member's Exercise names and aliases.
 async fn progress(
-    member_id: i64,
+    member: &User,
     planned_day: &DayOutline,
+    workout: &Workout,
     logged: &[(Exercise, bool, Vec<Set>)],
 ) -> laravel::Result<PlannedProgress> {
-    let mut missed = Vec::new();
+    let today = day::of(workout.performed_at, &member.time_zone)?;
+    let mut earlier_ids = Vec::new();
+    for earlier in Workout::query()
+        .filter(Workout::user_id.eq(member.id))
+        .filter(Workout::planned_day_id.eq(planned_day.id))
+        .filter(Workout::id.ne(workout.id))
+        .filter(Workout::performed_at.gt(workout.performed_at.minus(2.days())))
+        .get()
+        .await?
+    {
+        if day::of(earlier.performed_at, &member.time_zone)? == today {
+            earlier_ids.push(earlier.id);
+        }
+    }
+    let mut done_ids: Vec<i64> = logged.iter().map(|(exercise, _, _)| exercise.id).collect();
+    if !earlier_ids.is_empty() {
+        let sets = WorkoutSet::query()
+            .filter(WorkoutSet::workout_id.is_in(earlier_ids))
+            .get()
+            .await?;
+        done_ids.extend(sets.into_iter().map(|set| set.exercise_id));
+    }
+
+    let mut remaining = Vec::new();
     for target in &planned_day.exercises {
-        let exercise = Exercise::find_by_name(member_id, &target.name).await?;
-        let done = logged.iter().any(|(logged, _, _)| {
-            exercise.as_ref().is_some_and(|exercise| exercise.id == logged.id)
-                || logged.name.eq_ignore_ascii_case(target.name.trim())
-        });
+        let exercise = Exercise::find_by_name(member.id, &target.name).await?;
+        let done = exercise.is_some_and(|exercise| done_ids.contains(&exercise.id))
+            || logged
+                .iter()
+                .any(|(logged, _, _)| logged.name.eq_ignore_ascii_case(target.name.trim()));
         if !done {
-            missed.push(target.clone());
+            remaining.push(target.clone());
         }
     }
 
     Ok(PlannedProgress {
         day_name: planned_day.name.clone(),
-        done: planned_day.exercises.len() - missed.len(),
+        done: planned_day.exercises.len() - remaining.len(),
         total: planned_day.exercises.len(),
-        missed,
+        remaining,
     })
 }
 

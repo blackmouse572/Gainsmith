@@ -269,8 +269,8 @@ pub struct PlannedProgress {
     pub day_name: String,
     pub done: usize,
     pub total: usize,
-    /// Planned exercises the Workout left out, with their planned sets.
-    pub missed: Vec<ExerciseTarget>,
+    /// Planned exercises not done yet today, with their planned sets.
+    pub remaining: Vec<ExerciseTarget>,
 }
 
 /// A Meal as it was logged. Pages refresh its Food Items from the Meal, so edits and Undo show.
