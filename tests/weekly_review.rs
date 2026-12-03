@@ -512,9 +512,9 @@ async fn settings_list_the_weekly_review_and_target_suggestions(app: Application
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("check_ins.1.kind", "weekly_review")
-        .equals("check_ins.1.title", "Weekly Review")
-        .equals("check_ins.1.time", "20:00")
+        .equals("check_ins.2.kind", "weekly_review")
+        .equals("check_ins.2.title", "Weekly Review")
+        .equals("check_ins.2.time", "20:00")
         .equals("target.calories", 2800)
         .equals("target.suggests_targets", true);
 

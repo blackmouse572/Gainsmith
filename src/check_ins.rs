@@ -11,6 +11,7 @@ use crate::day;
 use crate::models::{
     Author, Card, CheckIn, CheckInCard, CheckInKind, DailyTarget, Message, Repeats, Status, User, WeighIn,
 };
+use crate::today::{Today, round_to_ten};
 use crate::{onboarding, weekly_review};
 
 /// The most Check-ins a Member gets in one Day.
@@ -72,6 +73,7 @@ pub async fn post_due() -> laravel::Result<()> {
     Ok(())
 }
 
+/// Built-ins only turn off, never go away, so a Member without all of them is new or predates one.
 async fn add_built_ins_for_new_members() -> laravel::Result<()> {
     let built_ins: Vec<(i64, CheckInKind)> = CheckIn::query()
         .filter(CheckIn::kind.ne(CheckInKind::Reminder))
@@ -133,16 +135,19 @@ async fn posted_this_day(member: &User, now: Timestamp) -> laravel::Result<u64> 
         .await
 }
 
-/// The Weigh-in reminder stays quiet once the Member has weighed in this Day.
+/// The Weigh-in reminder stays quiet once the Member has weighed in this Day, and the afternoon check while they
+/// are on pace.
 async fn is_needed(check_in: &CheckIn, member: &User, now: Timestamp) -> laravel::Result<bool> {
-    if check_in.kind != CheckInKind::WeighIn {
-        return Ok(true);
+    match check_in.kind {
+        CheckInKind::WeighIn => {
+            let Some(latest) = WeighIn::latest_of(member.id).await? else {
+                return Ok(true);
+            };
+            Ok(day::of(latest.weighed_at, &member.time_zone)? != day::of(now, &member.time_zone)?)
+        }
+        CheckInKind::Pace => Ok(Today::of(member).await?.pace_at(now, &member.time_zone)?.is_behind()),
+        CheckInKind::Evening | CheckInKind::Reminder | CheckInKind::WeeklyReview => Ok(true),
     }
-    let Some(latest) = WeighIn::latest_of(member.id).await? else {
-        return Ok(true);
-    };
-
-    Ok(day::of(latest.weighed_at, &member.time_zone)? != day::of(now, &member.time_zone)?)
 }
 
 async fn post(check_in: &CheckIn, member: &User) -> laravel::Result<()> {
@@ -182,6 +187,24 @@ async fn text_of(check_in: &CheckIn, member: &User) -> laravel::Result<String> {
             None => "Anything you ate today that you haven't told me yet?".into(),
         },
         CheckInKind::Reminder | CheckInKind::WeeklyReview => check_in.text.clone().unwrap_or_default(),
+        CheckInKind::Pace => {
+            let now = laravel::now().timestamp();
+            let today = Today::of(member).await?;
+            let pace = today.pace_at(now, &member.time_zone)?;
+            let clock = day::clock(now, &member.time_zone)?;
+            if pace.kcal_behind > 0 {
+                format!(
+                    "Afternoon check. You're at {} kcal, about {} behind pace for {clock}.",
+                    thousands(today.kcal.eaten),
+                    thousands(round_to_ten(pace.kcal_behind))
+                )
+            } else {
+                format!(
+                    "Afternoon check. You're at {} g protein, about {} g behind pace for {clock}.",
+                    today.protein.eaten, pace.protein_behind
+                )
+            }
+        }
     })
 }
 

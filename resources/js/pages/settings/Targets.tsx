@@ -9,7 +9,7 @@ import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
 
 type CheckInRow = {
     id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder' | 'weekly_review';
+    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace' | 'weekly_review';
     title: string;
     description: string;
     time: string;

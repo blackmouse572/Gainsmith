@@ -7,7 +7,7 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::agent::training_plan;
+use crate::agent::{Failure, training_plan};
 use crate::ai::{AiClient, Image};
 use crate::models::{AiConnection, PlanSource, TrainingPlan, User};
 use crate::onboarding::Step;
@@ -70,7 +70,7 @@ pub async fn store(
         None => None,
     };
 
-    let failure = match training_plan::read(&*ai, &connection, &text, photo).await {
+    let failure = match training_plan::read(&*ai, &connection, &text, photo, None).await {
         Ok(Some(draft)) => {
             let (source, photo_path) = match &form.photo {
                 Some(file) => (PlanSource::Photo, Some(file.store("training-plans").await?)),
@@ -81,7 +81,8 @@ pub async fn store(
             return Ok(Redirect::to(Step::TrainingPlan.path()));
         }
         Ok(None) => NOTHING_FOUND.to_owned(),
-        Err(error) => error.to_string(),
+        Err(Failure::Ai(error)) => error.to_string(),
+        Err(Failure::App(error)) => return Err(error),
     };
     if form.photo.is_some() {
         invalid!(photo => failure);
