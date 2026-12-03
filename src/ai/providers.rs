@@ -335,21 +335,7 @@ fn image_part(image: &Image) -> Value {
 
 fn chat_body(model: &str, generation: &Generation, stream: bool) -> Value {
     let mut messages = vec![json!({ "role": "system", "content": generation.system })];
-    messages.extend(generation.messages.iter().map(|message| {
-        let role = match message.role {
-            Role::User => "user",
-            Role::Assistant => "assistant",
-        };
-        let content = if message.images.is_empty() {
-            json!(message.text)
-        } else {
-            let mut parts = vec![json!({ "type": "text", "text": message.text })];
-            parts.extend(message.images.iter().map(image_part));
-            json!(parts)
-        };
-
-        json!({ "role": role, "content": content })
-    }));
+    messages.extend(generation.messages.iter().map(chat_message));
 
     let mut body = json!({ "model": model, "messages": messages, "stream": stream });
     if !generation.tools.is_empty() {
@@ -366,6 +352,31 @@ fn chat_body(model: &str, generation: &Generation, stream: bool) -> Value {
     }
 
     body
+}
+
+fn chat_message(message: &super::Message) -> Value {
+    let content = if message.images.is_empty() {
+        json!(message.text)
+    } else {
+        let mut parts = vec![json!({ "type": "text", "text": message.text })];
+        parts.extend(message.images.iter().map(image_part));
+        json!(parts)
+    };
+
+    match message.role {
+        Role::User => json!({ "role": "user", "content": content }),
+        Role::Assistant if message.tool_calls.is_empty() => json!({ "role": "assistant", "content": content }),
+        Role::Assistant => json!({
+            "role": "assistant",
+            "content": content,
+            "tool_calls": message.tool_calls.iter().map(|call| json!({
+                "id": call.id,
+                "type": "function",
+                "function": { "name": call.name, "arguments": call.arguments.to_string() },
+            })).collect::<Vec<_>>(),
+        }),
+        Role::Tool => json!({ "role": "tool", "tool_call_id": message.tool_call_id, "content": content }),
+    }
 }
 
 fn read_completion(provider: Provider, body: &Value) -> Result<Generated, AiError> {

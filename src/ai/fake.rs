@@ -67,7 +67,7 @@ impl FakeAi {
         self.calls.lock().unwrap().clone()
     }
 
-    /// Everything the app asked the main model to write, in order.
+    /// Every generation the app asked for, in order, with the messages and tools it sent.
     pub fn generations(&self) -> Vec<Generation> {
         self.generations.lock().unwrap().clone()
     }
