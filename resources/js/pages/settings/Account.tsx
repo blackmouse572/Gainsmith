@@ -44,8 +44,8 @@ function DeleteAccount() {
                 <div className="flex flex-col gap-1">
                     <h3 className="text-sm font-semibold">Delete account</h3>
                     <p className="text-xs text-muted-foreground">
-                        Deletes every Weigh-in, your body stats and Daily Target, and forgets your AI key. This can't be
-                        undone.
+                        Deletes your Thread, every Weigh-in, your body stats and Daily Target, and forgets your AI key.
+                        This can't be undone.
                     </p>
                 </div>
                 {!confirming && (

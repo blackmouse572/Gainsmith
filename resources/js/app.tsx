@@ -1,6 +1,8 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 
+import './lib/echo';
+
 void createInertiaApp({
     serverHead: true,
     progress: {
