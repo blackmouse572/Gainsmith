@@ -13,8 +13,10 @@ mod workout;
 
 use laravel::stream::StreamExt;
 
-use crate::ai::{self, AiClient, AiError, Decided, Decision, Generation};
-use crate::models::{AiConnection, Card, Intent, Memory, Message, QuestionCard, QuestionOption, User};
+use crate::ai::{self, AiClient, AiError, Chunk, Decided, Decision, Generation, Usage};
+use crate::models::{
+    AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption, User,
+};
 use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
@@ -35,6 +37,8 @@ pub struct Reply {
     pub text: String,
     pub cards: Vec<Card>,
     pub failed: bool,
+    /// The provider refused the Member's key, so the message waits to be retried once it is fixed.
+    pub awaiting_key: bool,
 }
 
 impl Reply {
@@ -57,12 +61,33 @@ impl Reply {
             ..Self::default()
         }
     }
+
+    fn awaiting_key(error: &AiError, message: &Message) -> Self {
+        let title = match error {
+            AiError::OutOfCredit { provider } => format!("{} says your credit has run out", provider.name()),
+            AiError::Rejected { provider, .. } => format!("{} rejected your key", provider.name()),
+            _ => "Your AI key stopped working".to_owned(),
+        };
+
+        Self {
+            failed: true,
+            awaiting_key: true,
+            ..Self::default()
+        }
+        .card(Card::FixAiKey(FixAiKeyCard {
+            title,
+            text: "Your message is saved. I'll answer it as soon as the key works again.".into(),
+            message_id: message.id,
+            fixed: false,
+        }))
+    }
 }
 
 /// Runs the pipeline on one Member message. Provider errors become a failed reply; app errors are returned.
 pub async fn respond(ai: &dyn AiClient, member: &User, message: &Message) -> laravel::Result<Reply> {
     match run(ai, member, message).await {
         Ok(reply) => Ok(reply),
+        Err(Failure::Ai(error)) if error.needs_new_key() => Ok(Reply::awaiting_key(&error, message)),
         Err(Failure::Ai(error)) => Ok(Reply::failed(error.to_string())),
         Err(Failure::App(error)) => Err(error),
     }
@@ -86,7 +111,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
 
     let intent = match (message.intent, plain) {
         (Some(intent), _) | (None, Some(intent)) => intent,
-        (None, None) => match classify(ai, &connection, &subject.text).await? {
+        (None, None) => match classify(ai, &connection, message, &subject.text).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
         },
@@ -121,7 +146,12 @@ enum Classified {
     Unsure(Vec<Intent>),
 }
 
-async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<Classified, AiError> {
+async fn classify(
+    ai: &dyn AiClient,
+    connection: &AiConnection,
+    message: &Message,
+    text: &str,
+) -> Result<Classified, Failure> {
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let decision = intent_decision(text);
@@ -131,6 +161,13 @@ async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> R
     let first = ai
         .decide(&connection.decision_credentials(), decision_model, &decision)
         .await?;
+    spent(
+        connection,
+        message,
+        decision_model,
+        first.as_ref().map(|decided| decided.usage),
+    )
+    .await?;
     if let Some(intent) = confident(first.as_ref()) {
         return Ok(Classified::Sure(intent));
     }
@@ -139,6 +176,13 @@ async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> R
     }
 
     let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
+    spent(
+        connection,
+        message,
+        main_model,
+        second.as_ref().map(|decided| decided.usage),
+    )
+    .await?;
     if let Some(intent) = confident(second.as_ref()) {
         return Ok(Classified::Sure(intent));
     }
@@ -252,12 +296,42 @@ async fn chat(
 
     let mut reply = String::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        reply.push_str(&chunk);
-        live::delta(member_id, replying_to, &chunk).await?;
+        match chunk? {
+            Chunk::Text(text) => {
+                reply.push_str(&text);
+                live::delta(member_id, replying_to, &text).await?;
+            }
+            Chunk::Usage(usage) => {
+                AiUsage::record(
+                    member_id,
+                    Some(replying_to),
+                    connection.provider,
+                    main_model,
+                    Purpose::Message,
+                    usage,
+                )
+                .await?
+            }
+        }
     }
 
     Ok(Reply::new(reply.trim()))
+}
+
+async fn spent(connection: &AiConnection, message: &Message, model: &str, usage: Option<Usage>) -> laravel::Result<()> {
+    let Some(usage) = usage else {
+        return Ok(());
+    };
+
+    AiUsage::record(
+        message.user_id,
+        Some(message.id),
+        connection.provider,
+        model,
+        Purpose::Message,
+        usage,
+    )
+    .await
 }
 
 fn coach(memories: &[Memory]) -> String {

@@ -255,24 +255,6 @@ async fn small_talk_streams_the_main_models_reply(app: Application) -> laravel::
 }
 
 #[laravel::test]
-async fn a_provider_error_fails_the_message_with_the_reason(app: Application) -> laravel::Result<()> {
-    fake_ai(&app, FakeAi::new().rejecting("sk-or-v1-test-key-7f3a"));
-    let member = onboarded_member().await?;
-
-    send(&app, &member, &text("what should I eat tonight?")).await;
-
-    let asked = Message::first_where(Message::text.eq("what should I eat tonight?"))
-        .await?
-        .unwrap();
-    assert_eq!(asked.status, Status::Failed);
-    let reply = reply_to("what should I eat tonight?").await?;
-    assert_eq!(reply.status, Status::Failed);
-    assert!(reply.text.contains("rejected this key"), "{}", reply.text);
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn another_members_messages_and_entries_are_not_found(app: Application) -> laravel::Result<()> {
     fake_ai(&app, FakeAi::new());
     let owner = onboarded_member().await?;

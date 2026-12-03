@@ -7,12 +7,13 @@ import { JevKey } from '@/components/ai/jev-key';
 import { KeyForm } from '@/components/ai/key-form';
 import { ModelChoices } from '@/components/ai/model-choices';
 import { ProviderCard } from '@/components/ai/provider-card';
-import { type ConnectionPage, type Provider, providers } from '@/components/ai/types';
+import { type ConnectionPage, type MonthOfUsage, type Provider, providers } from '@/components/ai/types';
+import { UsageSummary } from '@/components/ai/usage-summary';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
 import { formatCheckedAt } from '@/lib/format';
 
-export default function AiProviders({ ai }: { ai: ConnectionPage }) {
+export default function AiProviders({ ai, usage }: { ai: ConnectionPage; usage: MonthOfUsage | null }) {
     const connection = ai.connection;
     // A provider whose key form is open: a replacement key, or a switch to the other provider.
     const [editing, setEditing] = useState<Provider | null>(null);
@@ -150,6 +151,15 @@ export default function AiProviders({ ai }: { ai: ConnectionPage }) {
                             description="Add an OpenRouter key and Jev, a small decision model, works out what each message is. DeepSeek keeps writing the replies."
                         >
                             <JevKey connection={connection} />
+                        </SettingsGroup>
+                    )}
+
+                    {usage && (
+                        <SettingsGroup
+                            title="Usage"
+                            description={`An estimate of what your key has spent through Gainsmith. You pay ${providers[connection.provider].name} directly.`}
+                        >
+                            <UsageSummary usage={usage} />
                         </SettingsGroup>
                     )}
 

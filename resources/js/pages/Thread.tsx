@@ -3,6 +3,7 @@ import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { FixKeyCard } from '@/components/cards/fix-key-card';
 import { ConfirmCard } from '@/components/cards/confirm-card';
 import { PlanCard } from '@/components/cards/plan-card';
 import { PlannedDayCard } from '@/components/cards/planned-day-card';
@@ -178,6 +179,8 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'fix_ai_key':
+            return <FixKeyCard card={card} />;
         case 'confirm':
             return <ConfirmCard card={card} />;
         case 'check_in':

@@ -87,7 +87,8 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
             | Card::Question(_)
             | Card::Remembered(_)
             | Card::PlannedDay(_)
-            | Card::CheckIn(_) => {}
+            | Card::CheckIn(_)
+            | Card::FixAiKey(_) => {}
         }
     }
 

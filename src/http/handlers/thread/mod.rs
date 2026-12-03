@@ -21,7 +21,7 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
         .into_iter()
         .filter(|message| !is_superseded(message))
         .collect();
-    let messages = cards::refresh(&member, messages).await?;
+    let messages = with_fixed_key_cards(cards::refresh(&member, messages).await?).await?;
     let composer = Composer {
         model: AiConnection::of(member.id)
             .await?
@@ -48,4 +48,23 @@ fn is_superseded(message: &Message) -> bool {
         .cards
         .iter()
         .any(|card| matches!(card, Card::CheckIn(card) if card.superseded))
+}
+
+/// Marks the Fix your AI key Cards whose message no longer waits for a key, because the Member fixed it.
+async fn with_fixed_key_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
+    let Some(member_id) = messages.first().map(|message| message.user_id) else {
+        return Ok(messages);
+    };
+    let waiting: Vec<i64> = Message::awaiting_key_of(member_id)
+        .await?
+        .into_iter()
+        .map(|message| message.id)
+        .collect();
+    for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
+        if let Card::FixAiKey(card) = card {
+            card.fixed = !waiting.contains(&card.message_id);
+        }
+    }
+
+    Ok(messages)
 }
