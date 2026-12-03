@@ -106,11 +106,17 @@ impl Activity {
                     .await?;
             }
             Subject::Meal => {
-                Meal::query()
+                let meal = Meal::query()
                     .filter(Meal::id.eq(id))
                     .filter(Meal::user_id.eq(member))
-                    .delete()
+                    .first()
                     .await?;
+                if let Some(meal) = meal {
+                    if let Some(path) = &meal.photo_path {
+                        crate::photos::forget(member, path).await?;
+                    }
+                    meal.delete().await?;
+                }
             }
             Subject::Workout => {
                 Workout::query()

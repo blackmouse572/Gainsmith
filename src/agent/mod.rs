@@ -14,10 +14,11 @@ mod workout;
 
 use laravel::stream::StreamExt;
 
-use crate::ai::{self, AiClient, AiError, Chunk, Decided, Decision, Generation, Usage};
+use crate::ai::{self, AiClient, AiError, Chunk, Decided, Decision, Generation, Image, Usage};
 use crate::models::{
     AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption, User,
 };
+use crate::photos;
 use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
@@ -104,26 +105,43 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     // Plain notation, like "62.3", "bench 80x8x3" or "what's today?", needs no model and never states a lasting fact.
     let plain = match message.intent {
         Some(_) => None,
+        None if subject.photo_path.is_some() => None,
         None if weigh_in::is_bare(&subject.text) => Some(Intent::WeighIn),
         None if training_plan::asks_for_today(&subject.text) => Some(Intent::PlannedDay),
         None if workout::is_known(member.id, &subject.text).await? => Some(Intent::Workout),
         None => None,
     };
 
+    // The message right after a question about a low-confidence Meal closes it: it either answers it or moves on.
+    if let Some((meal, follow_up)) = meal::open_follow_up(message).await? {
+        let answering = message.intent.is_none()
+            && plain.is_none()
+            && message.photo_path.is_none()
+            && meal::answers(ai, &connection, message, &follow_up).await?;
+        if answering {
+            return meal::answer(ai, &connection, member, meal, message).await;
+        }
+        meal::close(meal).await?;
+    }
+
+    let photo = match &subject.photo_path {
+        Some(path) => Some(photos::image(path).await?),
+        None => None,
+    };
     let intent = match (message.intent, plain) {
         (Some(intent), _) | (None, Some(intent)) => intent,
-        (None, None) => match classify(ai, &connection, message, &subject.text).await? {
+        (None, None) => match classify(ai, &connection, message, &subject.text, photo.as_ref()).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
         },
     };
-    let remembered = if plain.is_some() {
+    let remembered = if plain.is_some() || subject.text.trim().is_empty() {
         Vec::new()
     } else {
         memory::remember(ai, &connection, member, &subject).await?
     };
 
-    let reply = act(ai, &connection, member, &subject, message.id, intent).await?;
+    let reply = act(ai, &connection, member, &subject, message.id, intent, photo).await?;
 
     Ok(remembered.into_iter().map(Card::Remembered).fold(reply, Reply::card))
 }
@@ -152,10 +170,11 @@ async fn classify(
     connection: &AiConnection,
     message: &Message,
     text: &str,
+    photo: Option<&Image>,
 ) -> Result<Classified, Failure> {
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
-    let decision = intent_decision(text);
+    let decision = intent_decision(text, photo);
 
     // Without Jev the main model is also the decision model and reports its own confidence (ADR 0002),
     // so there is nothing to cascade to.
@@ -191,11 +210,20 @@ async fn classify(
     Ok(Classified::Unsure(likely(second.as_ref().or(first.as_ref()))))
 }
 
-fn intent_decision(text: &str) -> Decision {
-    Intent::ALL.into_iter().fold(
-        Decision::new("What is the Member's message about?").context(text),
-        |decision, intent| decision.option(intent.key(), intent.description()),
-    )
+fn intent_decision(text: &str, photo: Option<&Image>) -> Decision {
+    let decision = match photo {
+        Some(photo) => Decision::new("What is the Member's message and photo about?")
+            .context(match text.trim() {
+                "" => "(A photo with no caption.)",
+                text => text,
+            })
+            .image(photo.clone()),
+        None => Decision::new("What is the Member's message about?").context(text),
+    };
+
+    Intent::ALL.into_iter().fold(decision, |decision, intent| {
+        decision.option(intent.key(), intent.description())
+    })
 }
 
 fn confident(decided: Option<&Decided>) -> Option<Intent> {
@@ -248,6 +276,7 @@ async fn act(
     subject: &Message,
     replying_to: i64,
     intent: Intent,
+    photo: Option<Image>,
 ) -> Result<Reply, Failure> {
     match intent {
         Intent::WeighIn => match weigh_in::find(&subject.text) {
@@ -259,7 +288,7 @@ async fn act(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
+        Intent::Meal => meal::log(ai, connection, member, subject, photo).await,
         Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
         Intent::Today => {
             let today = Today::of(member).await?;
@@ -273,7 +302,7 @@ async fn act(
         }
         Intent::Correction => correction::correct(ai, connection, member, subject).await,
         Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
-        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
+        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
         Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
@@ -354,7 +383,7 @@ fn with_memories(mut system: String, memories: &[Memory]) -> String {
     system
 }
 
-pub(crate) enum Failure {
+pub enum Failure {
     Ai(AiError),
     App(laravel::Error),
 }

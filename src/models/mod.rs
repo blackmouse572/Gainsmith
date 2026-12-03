@@ -23,9 +23,9 @@ pub use exercise::{Exercise, ExerciseAlias};
 pub use meal::{FoodItem, Meal, Slot};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};
 pub use message::{
-    Author, Card, CheckInCard, ConfirmCard, ConfirmState, FixAiKeyCard, FoodItemView, Intent, MealCard, Message,
-    PlanCard, PlanCardState, PlannedDayCard, PlannedProgress, QuestionCard, QuestionOption, RememberedCard, Status,
-    TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
+    Author, Card, CheckInCard, ConfirmCard, ConfirmState, FixAiKeyCard, FollowUpCard, FoodItemView, Intent, MealCard,
+    Message, PlanCard, PlanCardState, PlannedDayCard, PlannedProgress, QuestionCard, QuestionOption, RememberedCard,
+    Status, TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
 };
 pub use training_plan::{
     DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,
