@@ -3,6 +3,8 @@
 
 use laravel::db;
 use laravel::model::create;
+use laravel::prelude::*;
+use laravel::time::Dates;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -10,8 +12,8 @@ use super::{CONFIDENT, Failure, Reply};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, Exercise, Subject, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
-    WorkoutSet,
+    Activity, AiConnection, Card, DayOutline, Exercise, PlannedDay, PlannedProgress, Subject, User, Workout,
+    WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
 };
 
 const MOST_REPS: i64 = 100;
@@ -346,6 +348,7 @@ async fn record(
     note: Option<String>,
 ) -> laravel::Result<Reply> {
     let performed_at = laravel::now().timestamp();
+    let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
     let summary = format!(
         "Workout: {}",
         exercises
@@ -360,6 +363,7 @@ async fn record(
             user_id: member.id,
             message_id: Some(message_id),
             note: note.clone(),
+            planned_day_id: planned_day.as_ref().map(|planned_day| planned_day.id),
             performed_at,
         })
         .await?;
@@ -390,6 +394,10 @@ async fn record(
     })
     .await?;
 
+    let planned = match &planned_day {
+        Some(planned_day) => Some(progress(member, planned_day, &workout, &exercises).await?),
+        None => None,
+    };
     let card = WorkoutCard {
         activity_id: activity.id,
         workout_id: workout.id,
@@ -411,10 +419,62 @@ async fn record(
             })
             .collect(),
         note,
+        planned,
         undone: false,
     };
 
     Ok(Reply::new(text(&card)).card(Card::Workout(card)))
+}
+
+/// Matches the Planned Day's exercises to this Workout and to earlier Workouts on the same Day and Planned Day,
+/// through the Member's Exercise names and aliases.
+async fn progress(
+    member: &User,
+    planned_day: &DayOutline,
+    workout: &Workout,
+    logged: &[(Exercise, bool, Vec<Set>)],
+) -> laravel::Result<PlannedProgress> {
+    let today = day::of(workout.performed_at, &member.time_zone)?;
+    let mut earlier_ids = Vec::new();
+    for earlier in Workout::query()
+        .filter(Workout::user_id.eq(member.id))
+        .filter(Workout::planned_day_id.eq(planned_day.id))
+        .filter(Workout::id.ne(workout.id))
+        .filter(Workout::performed_at.gt(workout.performed_at.minus(2.days())))
+        .get()
+        .await?
+    {
+        if day::of(earlier.performed_at, &member.time_zone)? == today {
+            earlier_ids.push(earlier.id);
+        }
+    }
+    let mut done_ids: Vec<i64> = logged.iter().map(|(exercise, _, _)| exercise.id).collect();
+    if !earlier_ids.is_empty() {
+        let sets = WorkoutSet::query()
+            .filter(WorkoutSet::workout_id.is_in(earlier_ids))
+            .get()
+            .await?;
+        done_ids.extend(sets.into_iter().map(|set| set.exercise_id));
+    }
+
+    let mut remaining = Vec::new();
+    for target in &planned_day.exercises {
+        let exercise = Exercise::find_by_name(member.id, &target.name).await?;
+        let done = exercise.is_some_and(|exercise| done_ids.contains(&exercise.id))
+            || logged
+                .iter()
+                .any(|(logged, _, _)| logged.name.eq_ignore_ascii_case(target.name.trim()));
+        if !done {
+            remaining.push(target.clone());
+        }
+    }
+
+    Ok(PlannedProgress {
+        day_name: planned_day.name.clone(),
+        done: planned_day.exercises.len() - remaining.len(),
+        total: planned_day.exercises.len(),
+        remaining,
+    })
 }
 
 fn text(card: &WorkoutCard) -> String {
@@ -435,6 +495,13 @@ fn text(card: &WorkoutCard) -> String {
         0 => {}
         1 => text.push_str(&format!(" {} is a new Exercise.", new[0])),
         _ => text.push_str(&format!(" {} are new Exercises.", sentence(&new))),
+    }
+
+    if let Some(planned) = &card.planned {
+        text.push_str(&format!(
+            " That's {} of {} planned for {}.",
+            planned.done, planned.total, planned.day_name
+        ));
     }
 
     text

@@ -1,4 +1,4 @@
-import type { DayOutline } from '@/components/plan/types';
+import type { DayOutline, ExerciseTarget } from '@/components/plan/types';
 
 export type Intent =
     | 'weigh_in'
@@ -82,6 +82,7 @@ export type WorkoutCardData = {
     day: string;
     exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
     note: string | null;
+    planned: { day_name: string; done: number; total: number; remaining: ExerciseTarget[] } | null;
     undone: boolean;
 };
 

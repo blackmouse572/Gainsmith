@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { SetRow, SetRows } from '@/components/cards/set-row';
+import { setsLabel } from '@/components/plan/types';
 import type { WorkoutCardData, WorkoutSetData } from '@/components/thread/types';
 import { Button } from '@/components/ui/button';
 import { formatKg } from '@/lib/format';
@@ -34,7 +35,9 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
             </header>
             <div className="flex flex-col gap-2 rounded-[14px] border bg-card p-3.5 shadow-xs dark:shadow-none">
                 <h3 className="mb-0.5 font-display text-lg font-semibold tracking-tight">
-                    {plural(card.exercises.length, 'Exercise')} · {plural(sets, 'set')}
+                    {card.planned
+                        ? `${card.planned.day_name} · ${card.planned.done} of ${card.planned.total} done`
+                        : `${plural(card.exercises.length, 'Exercise')} · ${plural(sets, 'set')}`}
                 </h3>
                 <SetRows>
                     {card.exercises.map((exercise, index) => (
@@ -45,7 +48,20 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                             badge={exercise.new ? 'New' : undefined}
                         />
                     ))}
+                    {card.planned?.remaining.map((exercise, index) => (
+                        <SetRow
+                            key={`planned-${index}`}
+                            exercise={exercise.name}
+                            sets={setsLabel(exercise)}
+                            status="planned"
+                        />
+                    ))}
                 </SetRows>
+                {card.planned && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                        {card.planned.done} of {plural(card.planned.total, 'planned exercise')} done
+                    </p>
+                )}
                 {card.note && <p className="mt-0.5 text-xs text-muted-foreground">Note: {card.note}</p>}
             </div>
             <div className="flex justify-end px-1.5 pt-2 pb-1">

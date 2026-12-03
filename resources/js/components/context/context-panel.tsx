@@ -6,7 +6,7 @@ import {
     ContextSection,
     DailyTargetRows,
     NoMemories,
-    NoTrainingPlan,
+    TrainingPlanSection,
 } from '@/components/context/context-sections';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
 import type { Context } from '@/components/context/types';
@@ -51,7 +51,7 @@ export function ContextPanel({ context }: { context: Context }) {
                 )}
             </ContextSection>
             <ContextSection title="Training Plan">
-                <NoTrainingPlan />
+                <TrainingPlanSection plan={context.training_plan} />
             </ContextSection>
             <Link href="/context" className="self-center py-2 text-sm font-medium">
                 Open Context as a page
