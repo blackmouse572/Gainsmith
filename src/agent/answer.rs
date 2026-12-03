@@ -1,7 +1,7 @@
 //! Answers a Member's question about their own history from real Entries: the main model calls the read-only
 //! data tools until it has the numbers, then writes the reply.
 
-use super::{Failure, Reply, data, live, with_memories};
+use super::{Failure, Reply, data, live, record_usage, with_memories};
 use crate::ai::{self, AiClient, Generation};
 use crate::day;
 use crate::models::{AiConnection, Memory, User};
@@ -26,6 +26,7 @@ pub async fn question(
 
     for _ in 0..MOST_LOOK_UPS {
         let generated = ai.generate(&credentials, main_model, &generation).await?;
+        record_usage(connection, member.id, replying_to, main_model, generated.usage).await?;
         if generated.tool_calls.is_empty() {
             return finish(member.id, replying_to, &generated.text).await;
         }
@@ -41,6 +42,7 @@ pub async fn question(
 
     generation.tools.clear();
     let generated = ai.generate(&credentials, main_model, &generation).await?;
+    record_usage(connection, member.id, replying_to, main_model, generated.usage).await?;
     finish(member.id, replying_to, &generated.text).await
 }
 

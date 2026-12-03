@@ -2,11 +2,12 @@ mod support;
 
 use std::sync::Arc;
 
-use app::ai::{AiClient, FakeAi, Generated, JEV, Provider, Usage};
+use app::ai::{AiClient, FakeAi, Generated, JEV, Provider, ToolCall, Usage};
 use app::models::{AiUsage, Author, Message, MonthOfUsage, Purpose, Status, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use serde_json::{Value, json};
 
 use support::onboarded_member;
 
@@ -76,6 +77,135 @@ async fn every_call_a_message_makes_records_its_tokens(app: Application) -> lara
         assert_eq!((call.input_tokens, call.output_tokens), (800, 60));
         assert_eq!(call.purpose, Purpose::Message);
     }
+
+    Ok(())
+}
+
+fn says(text: &str) -> Generated {
+    Generated {
+        text: text.into(),
+        ..Generated::default()
+    }
+}
+
+fn calls(tool: &str, arguments: Value) -> Generated {
+    Generated {
+        tool_calls: vec![ToolCall {
+            id: "call_1".into(),
+            name: tool.into(),
+            arguments,
+        }],
+        ..Generated::default()
+    }
+}
+
+/// Sends `text` and returns the models each recorded call used, after checking every call counts against it.
+async fn models_spent_on(app: &Application, member: &User, text: &str) -> laravel::Result<Vec<String>> {
+    app.post("/thread/messages")
+        .acting_as(member)
+        .from("/")
+        .form(vec![("text", text.to_owned())])
+        .await
+        .assert_redirect_to("/");
+
+    let asked = Message::first_where(Message::text.eq(text)).await?.unwrap();
+    let calls = AiUsage::query()
+        .filter(AiUsage::user_id.eq(member.id))
+        .order_by(AiUsage::id.asc())
+        .get()
+        .await?;
+    for call in &calls {
+        assert_eq!(call.message_id, Some(asked.id));
+    }
+
+    Ok(calls.into_iter().map(|call| call.model).collect())
+}
+
+#[laravel::test]
+async fn wording_a_memory_records_its_tokens(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("small_talk", 0.95)
+            .decides("memory", 0.9)
+            .replies(calls("remember", json!({ "facts": ["Doesn't eat beef"] })))
+            .replies(says("Got it, no beef."))
+            .spends(Usage::tokens(500, 40)),
+    );
+    let member = onboarded_member().await?;
+
+    let models = models_spent_on(&app, &member, "I don't eat beef").await?;
+
+    assert_eq!(
+        models,
+        [JEV, JEV, SONNET, SONNET],
+        "the intent and Memory decisions, wording the Memory, then the reply"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn answering_a_question_records_every_look_up(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("question", 0.95)
+            .decides("nothing", 0.9)
+            .replies(calls("weigh_ins", json!({})))
+            .replies(says("You haven't weighed in this week."))
+            .spends(Usage::tokens(500, 40)),
+    );
+    let member = onboarded_member().await?;
+
+    let models = models_spent_on(&app, &member, "how much did I weigh this week?").await?;
+
+    assert_eq!(
+        models,
+        [JEV, JEV, SONNET, SONNET],
+        "the decisions, the look-up, then the answer"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn reading_a_workout_records_its_tokens(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.95)
+            .decides("nothing", 0.9)
+            .replies(calls(
+                "log_workout",
+                json!({ "exercises": [{ "name": "Push-up", "sets": [{ "weight_kg": null, "reps": 20 }] }] }),
+            ))
+            .spends(Usage::tokens(500, 40)),
+    );
+    let member = onboarded_member().await?;
+
+    let models = models_spent_on(&app, &member, "did twenty push ups before work").await?;
+
+    assert_eq!(models, [JEV, JEV, SONNET], "the decisions, then reading the sets");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn scheduling_a_check_in_records_its_tokens(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("check_in", 0.95)
+            .decides("nothing", 0.9)
+            .replies(says("When should I remind you?"))
+            .spends(Usage::tokens(500, 40)),
+    );
+    let member = onboarded_member().await?;
+
+    let models = models_spent_on(&app, &member, "remind me about creatine").await?;
+
+    assert_eq!(models, [JEV, JEV, SONNET], "the decisions, then reading the reminder");
 
     Ok(())
 }
