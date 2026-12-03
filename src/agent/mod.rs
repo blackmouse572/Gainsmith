@@ -6,6 +6,7 @@ mod data;
 pub mod live;
 mod meal;
 mod memory;
+pub mod training_plan;
 mod weigh_in;
 mod workout;
 
@@ -73,10 +74,11 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
         ));
     };
     let subject = subject_of(message).await?;
-    // Plain notation, like "62.3" or "bench 80x8x3", needs no model and never states a lasting fact.
+    // Plain notation, like "62.3", "bench 80x8x3" or "what's today?", needs no model and never states a lasting fact.
     let plain = match message.intent {
         Some(_) => None,
         None if weigh_in::is_bare(&subject.text) => Some(Intent::WeighIn),
+        None if training_plan::asks_for_today(&subject.text) => Some(Intent::PlannedDay),
         None if workout::is_known(member.id, &subject.text).await? => Some(Intent::Workout),
         None => None,
     };
@@ -223,6 +225,8 @@ async fn act(
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
+        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
+        Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
         Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }

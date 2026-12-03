@@ -1,4 +1,15 @@
-export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'today' | 'question' | 'small_talk';
+import type { DayOutline } from '@/components/plan/types';
+
+export type Intent =
+    | 'weigh_in'
+    | 'meal'
+    | 'workout'
+    | 'correction'
+    | 'today'
+    | 'question'
+    | 'small_talk'
+    | 'training_plan'
+    | 'planned_day';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -18,6 +29,22 @@ export type QuestionCardData = {
     hint: string;
     options: { label: string; intent: Intent }[];
     about_id: number;
+};
+
+export type PlanCardData = {
+    type: 'plan';
+    training_plan_id: number;
+    name: string;
+    replaces: string | null;
+    days: DayOutline[];
+    state: 'pending' | 'saved' | 'replaced' | 'cancelled';
+};
+
+export type PlannedDayCardData = {
+    type: 'planned_day';
+    day: string;
+    plan_name: string;
+    planned_day: DayOutline;
 };
 
 export type WorkoutSetData = { weight_kg: number | null; reps: number };
@@ -45,7 +72,9 @@ export type CardData =
     | MealCardData
     | TodayCardData
     | QuestionCardData
-    | RememberedCardData;
+    | RememberedCardData
+    | PlanCardData
+    | PlannedDayCardData;
 
 export type ThreadMessage = {
     id: number;

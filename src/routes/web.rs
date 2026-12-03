@@ -7,9 +7,11 @@ use crate::http::handlers::ai_connection::{check, jev_key, key, models};
 use crate::http::handlers::exercises::merge;
 use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
+    training_plan, training_plan_confirmation,
 };
 use crate::http::handlers::settings::{account, ai_providers};
 use crate::http::handlers::thread::messages;
+use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::{
     activity, context, exercises, food_items, memories, onboarding, progress, registration, session, settings, thread,
 };
@@ -32,6 +34,14 @@ pub fn routes(route: &mut Router) {
         route.get("/onboarding/food", food_preferences::edit);
         route.put("/onboarding/food", food_preferences::update);
         route.get("/onboarding/ai", onboarding_ai::edit);
+        route.get("/onboarding/training-plan", training_plan::show);
+        route.post("/onboarding/training-plan", training_plan::store);
+        route.delete("/onboarding/training-plan", training_plan::destroy);
+        route.post(
+            "/onboarding/training-plan/confirmation",
+            training_plan_confirmation::store,
+        );
+        route.put("/planned-days/{planned_day}", planned_days::update);
         route.get("/onboarding/daily-target", daily_target::show);
         route.post("/onboarding/daily-target", daily_target::store);
         route.get("/onboarding/daily-target/adjust", target_adjustment::create);
@@ -52,6 +62,8 @@ pub fn routes(route: &mut Router) {
             route.get("/", thread::show);
             route.post("/thread/messages", messages::store);
             route.post("/activity/{activity}/undo", undo::store);
+            route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
+            route.delete("/training-plans/{training_plan}", training_plans::destroy);
             route.put("/food-items/{food_item}", food_items::update);
             route.get("/progress", progress::show);
             route.get("/exercises", exercises::index);

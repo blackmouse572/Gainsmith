@@ -208,7 +208,8 @@ async fn the_main_model_reads_sets_plain_matching_cannot(app: Application) -> la
     send(&app, &member, "pull ups 10, 8, 8 till my grip gave out").await;
 
     assert!(ai.calls().contains(&FakeCall::Generate {
-        model: "anthropic/claude-sonnet-4.5".into()
+        model: "anthropic/claude-sonnet-4.5".into(),
+        images: 0,
     }));
     assert_eq!(
         sets_of(&member).await?,

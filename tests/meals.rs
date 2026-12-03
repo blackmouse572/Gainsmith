@@ -66,7 +66,8 @@ async fn a_described_meal_is_saved_at_once_with_its_food_items(app: Application)
     send(&app, &member, LUNCH).await;
 
     assert!(ai.calls().contains(&FakeCall::Generate {
-        model: "anthropic/claude-sonnet-4.5".into()
+        model: "anthropic/claude-sonnet-4.5".into(),
+        images: 0,
     }));
     let meal = meal_of(&member).await?.expect("a Meal");
     assert_eq!(meal.slot, Slot::Lunch);

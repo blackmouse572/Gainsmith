@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::models::{FoodItem, Slot};
+use crate::models::{DayOutline, FoodItem, Slot};
 use crate::today::Progress;
 
 /// One message in a Member's Thread, from the Member or from the agent.
@@ -65,10 +65,12 @@ pub enum Intent {
     Today,
     Question,
     SmallTalk,
+    TrainingPlan,
+    PlannedDay,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 7] = [
+    pub const ALL: [Intent; 9] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
@@ -76,6 +78,8 @@ impl Intent {
         Intent::Today,
         Intent::Question,
         Intent::SmallTalk,
+        Intent::TrainingPlan,
+        Intent::PlannedDay,
     ];
 
     pub fn key(self) -> &'static str {
@@ -87,6 +91,8 @@ impl Intent {
             Intent::Today => "today",
             Intent::Question => "question",
             Intent::SmallTalk => "small_talk",
+            Intent::TrainingPlan => "training_plan",
+            Intent::PlannedDay => "planned_day",
         }
     }
 
@@ -104,6 +110,10 @@ impl Intent {
             Intent::Today => "The Member asks how they are doing today or how much is left of their Daily Target.",
             Intent::Question => "The Member asks a question about food, training, progress or the app.",
             Intent::SmallTalk => "Greetings, thanks or chat that logs nothing.",
+            Intent::TrainingPlan => {
+                "The Member shares a new Training Plan from their PT, or asks to replace or change their plan."
+            }
+            Intent::PlannedDay => "The Member asks what is planned for today or another day of their Training Plan.",
         }
     }
 
@@ -117,6 +127,8 @@ impl Intent {
             Intent::Today => "How I'm doing",
             Intent::Question => "A question",
             Intent::SmallTalk => "Just chatting",
+            Intent::TrainingPlan => "A new plan",
+            Intent::PlannedDay => "Today's plan",
         }
     }
 }
@@ -130,6 +142,8 @@ pub enum Card {
     Meal(MealCard),
     Today(TodayCard),
     Question(QuestionCard),
+    Plan(PlanCard),
+    PlannedDay(PlannedDayCard),
     Remembered(RememberedCard),
 }
 
@@ -148,6 +162,8 @@ impl<'de> Deserialize<'de> for Card {
             "meal" => serde_json::from_value(value).map(Card::Meal),
             "today" => serde_json::from_value(value).map(Card::Today),
             "question" => serde_json::from_value(value).map(Card::Question),
+            "plan" => serde_json::from_value(value).map(Card::Plan),
+            "planned_day" => serde_json::from_value(value).map(Card::PlannedDay),
             "remembered" => serde_json::from_value(value).map(Card::Remembered),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
@@ -176,7 +192,7 @@ impl Card {
             Card::WeighIn(card) => Some(card.activity_id),
             Card::Workout(card) => Some(card.activity_id),
             Card::Meal(card) => Some(card.activity_id),
-            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => None,
+            Card::Today(_) | Card::Question(_) | Card::Remembered(_) | Card::Plan(_) | Card::PlannedDay(_) => None,
         }
     }
 
@@ -185,7 +201,7 @@ impl Card {
             Card::WeighIn(card) => card.undone = undone,
             Card::Workout(card) => card.undone = undone,
             Card::Meal(card) => card.undone = undone,
-            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => {}
+            Card::Today(_) | Card::Question(_) | Card::Remembered(_) | Card::Plan(_) | Card::PlannedDay(_) => {}
         }
     }
 }
@@ -275,6 +291,37 @@ pub struct QuestionCard {
 pub struct QuestionOption {
     pub label: String,
     pub intent: Intent,
+}
+
+/// A Training Plan read from the Member's message, waiting for Confirm before it replaces the current one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanCard {
+    pub training_plan_id: i64,
+    pub name: String,
+    /// "Replaces Push / Pull / Legs", when there is a plan to replace.
+    pub replaces: Option<String>,
+    pub days: Vec<DayOutline>,
+    /// Read from the database each time the Thread loads.
+    #[serde(default)]
+    pub state: PlanCardState,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanCardState {
+    #[default]
+    Pending,
+    Saved,
+    Replaced,
+    Cancelled,
+}
+
+/// The Planned Day for a Day, answering "What's today?".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedDayCard {
+    pub day: civil::Date,
+    pub plan_name: String,
+    pub planned_day: DayOutline,
 }
 
 /// The note that something the Member said is saved as a Memory, with a link to Context.

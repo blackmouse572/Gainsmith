@@ -3,6 +3,8 @@ import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { PlanCard } from '@/components/cards/plan-card';
+import { PlannedDayCard } from '@/components/cards/planned-day-card';
 import { MealCard } from '@/components/cards/meal-card';
 import { TodayCard } from '@/components/cards/today-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
@@ -154,6 +156,10 @@ function ThreadCard({
     switch (card.type) {
         case 'weigh_in':
             return <WeighInCard card={card} fresh={fresh} />;
+        case 'plan':
+            return <PlanCard card={card} />;
+        case 'planned_day':
+            return <PlannedDayCard card={card} />;
         case 'workout':
             return <WorkoutCard card={card} />;
         case 'meal':

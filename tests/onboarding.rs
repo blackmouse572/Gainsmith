@@ -151,7 +151,7 @@ async fn the_daily_target_page_explains_the_numbers(app: Application) -> laravel
         .equals("plan.estimate.protein_g", 110)
         .equals("plan.estimate.protein_g_per_kg", 1.9)
         .equals("plan.goal_weight_kg", 65.0)
-        .equals("progress.number", 4);
+        .equals("progress.number", 5);
 
     Ok(())
 }

@@ -25,8 +25,10 @@ pub enum FakeCall {
         model: String,
         question: String,
     },
+    /// `images` counts the photos sent with the messages.
     Generate {
         model: String,
+        images: usize,
     },
     Stream {
         model: String,
@@ -182,6 +184,7 @@ impl AiClient for FakeAi {
     ) -> Result<Generated, AiError> {
         self.record(FakeCall::Generate {
             model: model.to_owned(),
+            images: generation.messages.iter().map(|message| message.images.len()).sum(),
         });
         self.generations.lock().unwrap().push(generation.clone());
         self.rejects(credentials)?;

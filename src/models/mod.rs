@@ -6,6 +6,7 @@ mod exercise;
 mod meal;
 mod memory;
 mod message;
+mod training_plan;
 mod user;
 mod weigh_in;
 mod workout;
@@ -18,8 +19,12 @@ pub use exercise::{Exercise, ExerciseAlias};
 pub use meal::{FoodItem, Meal, Slot};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};
 pub use message::{
-    Author, Card, FoodItemView, Intent, MealCard, Message, QuestionCard, QuestionOption, RememberedCard, Status,
-    TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
+    Author, Card, FoodItemView, Intent, MealCard, Message, PlanCard, PlanCardState, PlannedDayCard, QuestionCard,
+    QuestionOption, RememberedCard, Status, TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
+};
+pub use training_plan::{
+    DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,
+    TrainingPlan, weekday_name, weekday_of, weekday_short,
 };
 pub use user::{User, UserFactory};
 pub use weigh_in::WeighIn;

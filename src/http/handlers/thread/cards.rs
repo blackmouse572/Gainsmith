@@ -3,10 +3,11 @@ use std::collections::{BTreeMap, HashMap};
 
 use laravel::time::civil;
 
-use crate::models::{Activity, Card, FoodItem, FoodItemView, Message, User};
+use crate::models::{Activity, Card, FoodItem, FoodItemView, Message, PlanCardState, TrainingPlan, User};
 use crate::today::Today;
 
-/// Brings Cards up to date with the Entries they show: undone Activity items, edited Food Items, the Day's totals.
+/// Brings Cards up to date with the Entries they show: undone Activity items, edited Food Items, the Day's totals,
+/// confirmed or cancelled Training Plans.
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
@@ -24,7 +25,15 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         })
         .collect();
 
+    let plan_ids: Vec<i64> = cards()
+        .filter_map(|card| match card {
+            Card::Plan(card) => Some(card.training_plan_id),
+            _ => None,
+        })
+        .collect();
+
     let undone = undone_activities(activity_ids).await?;
+    let plans = plans(plan_ids).await?;
     let items = items_by_meal(meal_ids).await?;
     let mut totals = BTreeMap::new();
     for day in days {
@@ -48,11 +57,27 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                 card.kcal = Some(today.kcal);
                 card.protein = Some(today.protein);
             }
-            Card::WeighIn(_) | Card::Workout(_) | Card::Question(_) | Card::Remembered(_) => {}
+            Card::Plan(card) => {
+                card.state = match plans.iter().find(|plan| plan.id == card.training_plan_id) {
+                    None => PlanCardState::Cancelled,
+                    Some(plan) if plan.replaced_at.is_some() => PlanCardState::Replaced,
+                    Some(plan) if plan.confirmed_at.is_some() => PlanCardState::Saved,
+                    Some(_) => PlanCardState::Pending,
+                }
+            }
+            Card::WeighIn(_) | Card::Workout(_) | Card::Question(_) | Card::Remembered(_) | Card::PlannedDay(_) => {}
         }
     }
 
     Ok(messages)
+}
+
+async fn plans(ids: Vec<i64>) -> laravel::Result<Vec<TrainingPlan>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    TrainingPlan::query().filter(TrainingPlan::id.is_in(ids)).get().await
 }
 
 async fn undone_activities(ids: Vec<i64>) -> laravel::Result<Vec<i64>> {
