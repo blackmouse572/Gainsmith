@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, HashMap};
 use laravel::time::civil;
 
 use crate::models::{
-    Activity, Card, CheckIn, ConfirmState, FoodItem, FoodItemView, Meal, Message, PlanCardState, TrainingPlan, User,
+    Activity, Card, CheckIn, ConfirmState, Exercise, FoodItem, FoodItemView, Meal, Message, PlanCardState,
+    TrainingPlan, User, WeighIn, Workout, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
 };
 use crate::today::Today;
 
-/// Brings Cards up to date with the Entries they show: undone Activity items, edited Food Items, the Day's totals,
-/// confirmed or cancelled Training Plans and Check-ins.
+/// Brings Cards up to date with the Entries they show: undone Activity items, removed or corrected Entries, edited
+/// Food Items, the Day's totals, confirmed or cancelled Training Plans and Check-ins.
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
@@ -48,6 +49,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         .collect();
 
     let undone = undone_activities(activity_ids).await?;
+    let entries = Entries::of(cards()).await?;
     let check_ins = check_ins(check_in_ids).await?;
     let plans = plans(plan_ids).await?;
     let items = items_by_meal(meal_ids).await?;
@@ -61,7 +63,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
 
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
         if let Some(activity_id) = card.activity_id() {
-            card.mark_undone(undone.contains(&activity_id));
+            card.mark_undone(undone.contains(&activity_id) || entries.is_gone(card));
         }
         match card {
             Card::Meal(card) => {
@@ -71,6 +73,16 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                 }
                 if card.undone {
                     card.photo_url = None;
+                }
+            }
+            Card::WeighIn(card) => {
+                if let Some(weigh_in) = entries.weigh_in(card.activity_id) {
+                    card.weight_kg = weigh_in.weight_kg;
+                }
+            }
+            Card::Workout(card) => {
+                if let Some(exercises) = entries.exercises_of(card.workout_id, &card.exercises) {
+                    card.exercises = exercises;
                 }
             }
             Card::Today(card) => {
@@ -94,13 +106,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                 };
             }
             Card::FollowUp(card) => card.closed = !open_follow_ups.contains(&card.meal_id),
-            Card::WeighIn(_)
-            | Card::Workout(_)
-            | Card::Question(_)
-            | Card::Remembered(_)
-            | Card::PlannedDay(_)
-            | Card::CheckIn(_)
-            | Card::FixAiKey(_) => {}
+            Card::Question(_) | Card::Remembered(_) | Card::PlannedDay(_) | Card::CheckIn(_) | Card::FixAiKey(_) => {}
         }
     }
 
@@ -170,4 +176,141 @@ async fn items_by_meal(meal_ids: Vec<i64>) -> laravel::Result<HashMap<i64, Vec<F
     }
 
     Ok(items)
+}
+
+/// The Entries behind a page's Cards as they are now, so corrected and removed ones show.
+struct Entries {
+    meal_ids: Vec<i64>,
+    /// Activity id to Weigh-in id, for the Weigh-in Cards.
+    weighed: Vec<(i64, i64)>,
+    weigh_ins: Vec<WeighIn>,
+    workouts: Vec<i64>,
+    sets: Vec<WorkoutSet>,
+    exercises: Vec<Exercise>,
+}
+
+impl Entries {
+    async fn of(cards: impl Iterator<Item = &Card>) -> laravel::Result<Self> {
+        let (mut meal_ids, mut workout_ids, mut weighed) = (Vec::new(), Vec::new(), Vec::new());
+        for card in cards {
+            match card {
+                Card::Meal(card) => meal_ids.push(card.meal_id),
+                Card::Workout(card) => workout_ids.push(card.workout_id),
+                Card::WeighIn(card) => weighed.push(card.activity_id),
+                _ => {}
+            }
+        }
+
+        let meal_ids = if meal_ids.is_empty() {
+            Vec::new()
+        } else {
+            Meal::query()
+                .filter(Meal::id.is_in(meal_ids))
+                .get()
+                .await?
+                .into_iter()
+                .map(|meal| meal.id)
+                .collect()
+        };
+        let weighed: Vec<(i64, i64)> = if weighed.is_empty() {
+            Vec::new()
+        } else {
+            Activity::query()
+                .filter(Activity::id.is_in(weighed))
+                .get()
+                .await?
+                .into_iter()
+                .map(|activity| (activity.id, activity.subject_id))
+                .collect()
+        };
+        let weigh_in_ids: Vec<i64> = weighed.iter().map(|(_, weigh_in_id)| *weigh_in_id).collect();
+        let weigh_ins = if weigh_in_ids.is_empty() {
+            Vec::new()
+        } else {
+            WeighIn::query().filter(WeighIn::id.is_in(weigh_in_ids)).get().await?
+        };
+        let (workouts, sets) = if workout_ids.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let workouts: Vec<i64> = Workout::query()
+                .filter(Workout::id.is_in(workout_ids))
+                .get()
+                .await?
+                .into_iter()
+                .map(|workout| workout.id)
+                .collect();
+            let sets = WorkoutSet::query()
+                .filter(WorkoutSet::workout_id.is_in(workouts.clone()))
+                .order_by(WorkoutSet::position.asc())
+                .get()
+                .await?;
+            (workouts, sets)
+        };
+        let exercise_ids: Vec<i64> = sets.iter().map(|set| set.exercise_id).collect();
+        let exercises = if exercise_ids.is_empty() {
+            Vec::new()
+        } else {
+            Exercise::query().filter(Exercise::id.is_in(exercise_ids)).get().await?
+        };
+
+        Ok(Self {
+            meal_ids,
+            weighed,
+            weigh_ins,
+            workouts,
+            sets,
+            exercises,
+        })
+    }
+
+    /// The Entry a Card logged was removed by a correction.
+    fn is_gone(&self, card: &Card) -> bool {
+        match card {
+            Card::Meal(card) => !self.meal_ids.contains(&card.meal_id),
+            Card::Workout(card) => !self.workouts.contains(&card.workout_id),
+            Card::WeighIn(card) => self.weigh_in(card.activity_id).is_none(),
+            _ => false,
+        }
+    }
+
+    fn weigh_in(&self, activity_id: i64) -> Option<&WeighIn> {
+        let (_, id) = self.weighed.iter().find(|(activity, _)| *activity == activity_id)?;
+
+        self.weigh_ins.iter().find(|weigh_in| weigh_in.id == *id)
+    }
+
+    /// The Workout's sets as they are now, grouped by Exercise in the order they were done.
+    fn exercises_of(&self, workout_id: i64, logged: &[WorkoutCardExercise]) -> Option<Vec<WorkoutCardExercise>> {
+        if !self.workouts.contains(&workout_id) {
+            return None;
+        }
+
+        let mut exercises: Vec<WorkoutCardExercise> = Vec::new();
+        for set in self.sets.iter().filter(|set| set.workout_id == workout_id) {
+            let row = WorkoutCardSet {
+                weight_kg: set.weight_kg,
+                reps: set.reps,
+            };
+            match exercises
+                .iter_mut()
+                .find(|exercise| exercise.exercise_id == set.exercise_id)
+            {
+                Some(exercise) => exercise.sets.push(row),
+                None => exercises.push(WorkoutCardExercise {
+                    exercise_id: set.exercise_id,
+                    name: self
+                        .exercises
+                        .iter()
+                        .find(|exercise| exercise.id == set.exercise_id)
+                        .map_or_else(String::new, |exercise| exercise.name.clone()),
+                    new: logged
+                        .iter()
+                        .any(|exercise| exercise.exercise_id == set.exercise_id && exercise.new),
+                    sets: vec![row],
+                }),
+            }
+        }
+
+        Some(exercises)
+    }
 }

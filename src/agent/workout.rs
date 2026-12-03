@@ -31,6 +31,8 @@ Put anything that is not a set, such as how it felt, in note.";
 pub struct Logged {
     pub exercises: Vec<Line>,
     pub note: Option<String>,
+    /// How many Days back the Member did it: 0 for today.
+    pub days_back: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +71,7 @@ pub async fn log(
 ) -> Result<Reply, Failure> {
     let logged = match parse(text) {
         Some(logged) => logged,
-        None => match extract(ai, connection, text).await? {
+        None => match extract(ai, connection, member, text).await? {
             Some(logged) => logged,
             None => {
                 return Ok(Reply::new(
@@ -78,6 +80,9 @@ pub async fn log(
             }
         },
     };
+    if logged.days_back > day::MOST_DAYS_BACK {
+        return Ok(Reply::new(day::TOO_FAR_BACK));
+    }
 
     let mut exercises = Vec::with_capacity(logged.exercises.len());
     for line in logged.exercises {
@@ -85,7 +90,7 @@ pub async fn log(
         exercises.push((exercise, new, line.sets));
     }
 
-    Ok(record(member, message_id, exercises, logged.note).await?)
+    Ok(record(member, message_id, exercises, logged.note, logged.days_back).await?)
 }
 
 /// Plain set notation, one or more Exercises split by new lines or semicolons. `None` when any part is unclear.
@@ -179,6 +184,8 @@ struct ToolWorkout {
     #[serde(default)]
     exercises: Vec<ToolExercise>,
     note: Option<String>,
+    #[serde(default)]
+    days_ago: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -195,9 +202,18 @@ struct ToolSet {
 }
 
 /// The main model reads what plain matching couldn't, through the log_workout tool.
-async fn extract(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<Option<Logged>, AiError> {
+async fn extract(
+    ai: &dyn AiClient,
+    connection: &AiConnection,
+    member: &User,
+    text: &str,
+) -> Result<Option<Logged>, Failure> {
+    let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
-        system: READER.into(),
+        system: format!(
+            "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago.",
+            today.strftime("%A %-d %B %Y")
+        ),
         messages: vec![ai::Message::user(text)],
         tools: vec![log_workout()],
     };
@@ -239,6 +255,7 @@ async fn extract(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Re
             .note
             .map(|note| note.trim().to_owned())
             .filter(|note| !note.is_empty()),
+        days_back: workout.days_ago.unwrap_or_default().max(0),
     }))
 }
 
@@ -270,7 +287,8 @@ fn log_workout() -> Tool {
                         "required": ["name", "sets"]
                     }
                 },
-                "note": { "type": ["string", "null"], "description": "Anything that is not a set." }
+                "note": { "type": ["string", "null"], "description": "Anything that is not a set." },
+                "days_ago": { "type": "integer", "description": "0 when done today, 1 for yesterday, and so on." }
             },
             "required": ["exercises", "note"]
         }),
@@ -346,8 +364,10 @@ async fn record(
     message_id: i64,
     exercises: Vec<(Exercise, bool, Vec<Set>)>,
     note: Option<String>,
+    days_back: i64,
 ) -> laravel::Result<Reply> {
-    let performed_at = laravel::now().timestamp();
+    let now = laravel::now().timestamp();
+    let performed_at = now.minus(days_back.days());
     let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
     let summary = format!(
         "Workout: {}",
@@ -423,7 +443,15 @@ async fn record(
         undone: false,
     };
 
-    Ok(Reply::new(text(&card)).card(Card::Workout(card)))
+    let mut text = text(&card);
+    if days_back > 0 {
+        text.push_str(&format!(
+            " It counts for {}.",
+            day::label(card.day, day::of(now, &member.time_zone)?)
+        ));
+    }
+
+    Ok(Reply::new(text).card(Card::Workout(card)))
 }
 
 /// Matches the Planned Day's exercises to this Workout and to earlier Workouts on the same Day and Planned Day,

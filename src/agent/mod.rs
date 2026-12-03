@@ -3,6 +3,7 @@
 
 mod answer;
 mod check_in;
+mod correction;
 mod data;
 pub mod live;
 mod meal;
@@ -137,7 +138,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let remembered = if plain.is_some() || subject.text.trim().is_empty() {
         Vec::new()
     } else {
-        memory::remember(ai, &connection, member, &subject.text).await?
+        memory::remember(ai, &connection, member, &subject).await?
     };
 
     let reply = act(ai, &connection, member, &subject, message.id, intent, photo).await?;
@@ -279,7 +280,10 @@ async fn act(
 ) -> Result<Reply, Failure> {
     match intent {
         Intent::WeighIn => match weigh_in::find(&subject.text) {
-            Some(weight_kg) => Ok(weigh_in::record(member, subject.id, weight_kg).await?),
+            Some(weight_kg) => {
+                let days_back = crate::day::days_back(&subject.text).unwrap_or_default();
+                Ok(weigh_in::record(member, subject.id, weight_kg, days_back).await?)
+            }
             None => Ok(Reply::new(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
@@ -296,9 +300,7 @@ async fn act(
             ))
             .card(meal::today_card(&today)))
         }
-        Intent::Correction => Ok(Reply::new(
-            "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
-        )),
+        Intent::Correction => correction::correct(ai, connection, member, subject).await,
         Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
