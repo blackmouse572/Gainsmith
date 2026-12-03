@@ -3,10 +3,12 @@
 
 mod answer;
 mod check_in;
+mod correction;
 mod data;
 pub mod live;
-mod meal;
+pub mod meal;
 mod memory;
+mod suggestion;
 pub mod training_plan;
 mod weigh_in;
 mod workout;
@@ -15,10 +17,11 @@ pub use memory::states_a_fact;
 
 use laravel::stream::StreamExt;
 
-use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Usage};
+use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Image, Usage};
 use crate::models::{
     AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption, User,
 };
+use crate::photos;
 use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
@@ -104,13 +107,30 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let subject = subject_of(message).await?;
     let plain = match message.intent {
         Some(_) => None,
+        None if subject.photo_path.is_some() => None,
         None => read_plainly(member.id, &subject.text).await?,
     };
 
+    // The message right after a question about a low-confidence Meal closes it: it either answers it or moves on.
+    if let Some((meal, follow_up)) = meal::open_follow_up(message).await? {
+        let answering = message.intent.is_none()
+            && plain.is_none()
+            && message.photo_path.is_none()
+            && meal::answers(ai, &connection, message, &follow_up).await?;
+        if answering {
+            return meal::answer(ai, &connection, member, meal, message).await;
+        }
+        meal::close(meal).await?;
+    }
+
+    let photo = match &subject.photo_path {
+        Some(path) => Some(photos::image(path).await?),
+        None => None,
+    };
     let intent = match (message.intent, plain) {
         (Some(intent), _) | (None, Some(intent)) => intent,
         (None, None) => {
-            let reading = classify(ai, &Readers::of(&connection), &subject.text).await?;
+            let reading = classify(ai, &Readers::of(&connection), &subject.text, photo.as_ref()).await?;
             spent(&connection, message, &reading.spent).await?;
             match reading.value {
                 Classified::Sure(intent) => intent,
@@ -118,13 +138,13 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
             }
         }
     };
-    let remembered = if plain.is_some() {
+    let remembered = if plain.is_some() || subject.text.trim().is_empty() {
         Vec::new()
     } else {
-        memory::remember(ai, &connection, member, message, &subject.text).await?
+        memory::remember(ai, &connection, member, message, &subject).await?
     };
 
-    let reply = act(ai, &connection, member, &subject, message.id, intent).await?;
+    let reply = act(ai, &connection, member, &subject, message.id, intent, photo).await?;
 
     Ok(remembered.into_iter().map(Card::Remembered).fold(reply, Reply::card))
 }
@@ -204,9 +224,14 @@ pub enum Classified {
     Unsure(Vec<Intent>),
 }
 
-/// Which intent a message has, by the decision model and then the main model.
-pub async fn classify(ai: &dyn AiClient, readers: &Readers, text: &str) -> Result<Reading<Classified>, AiError> {
-    let reading = cascade(ai, readers, &intent_decision(text)).await?;
+/// Which intent a message, and the photo sent with it, has: by the decision model and then the main model.
+pub async fn classify(
+    ai: &dyn AiClient,
+    readers: &Readers,
+    text: &str,
+    photo: Option<&Image>,
+) -> Result<Reading<Classified>, AiError> {
+    let reading = cascade(ai, readers, &intent_decision(text, photo)).await?;
     let value = match confident(reading.value.as_ref()) {
         Some(intent) => Classified::Sure(intent),
         None => Classified::Unsure(likely(reading.value.as_ref())),
@@ -258,11 +283,20 @@ fn spending(model: &str, decided: Option<&Decided>) -> Vec<Spent> {
         .collect()
 }
 
-fn intent_decision(text: &str) -> Decision {
-    Intent::ALL.into_iter().fold(
-        Decision::new("What is the Member's message about?").context(text),
-        |decision, intent| decision.option(intent.key(), intent.description()),
-    )
+fn intent_decision(text: &str, photo: Option<&Image>) -> Decision {
+    let decision = match photo {
+        Some(photo) => Decision::new("What is the Member's message and photo about?")
+            .context(match text.trim() {
+                "" => "(A photo with no caption.)",
+                text => text,
+            })
+            .image(photo.clone()),
+        None => Decision::new("What is the Member's message about?").context(text),
+    };
+
+    Intent::ALL.into_iter().fold(decision, |decision, intent| {
+        decision.option(intent.key(), intent.description())
+    })
 }
 
 fn confident(decided: Option<&Decided>) -> Option<Intent> {
@@ -315,15 +349,19 @@ async fn act(
     subject: &Message,
     replying_to: i64,
     intent: Intent,
+    photo: Option<Image>,
 ) -> Result<Reply, Failure> {
     match intent {
         Intent::WeighIn => match weigh_in::find(&subject.text) {
-            Some(weight_kg) => Ok(weigh_in::record(member, subject.id, weight_kg).await?),
+            Some(weight_kg) => {
+                let days_back = crate::day::days_back(&subject.text).unwrap_or_default();
+                Ok(weigh_in::record(member, subject.id, weight_kg, days_back).await?)
+            }
             None => Ok(Reply::new(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
+        Intent::Meal => meal::log(ai, connection, member, subject, photo).await,
         Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
         Intent::Today => {
             let today = Today::of(member).await?;
@@ -335,13 +373,12 @@ async fn act(
             ))
             .card(meal::today_card(&today)))
         }
-        Intent::Correction => Ok(Reply::new(
-            "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
-        )),
+        Intent::Correction => correction::correct(ai, connection, member, subject).await,
         Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
-        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
+        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
+        Intent::Suggestion => suggestion::suggest(ai, connection, member, replying_to).await,
         Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }

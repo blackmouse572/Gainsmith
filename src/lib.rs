@@ -12,10 +12,13 @@ pub mod jobs;
 pub mod listeners;
 pub mod models;
 pub mod onboarding;
+pub mod photos;
+pub mod progress;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod testing;
 pub mod today;
+pub mod weekly_review;
 
 pub use app::{configure, create};

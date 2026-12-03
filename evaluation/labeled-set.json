@@ -189,6 +189,21 @@
     { "kind": "planned_day", "language": "mix", "intent": "planned_day", "text": "workout mai là gì vậy" },
     { "kind": "planned_day", "language": "mix", "intent": "planned_day", "text": "Friday tập bài nào" },
 
+    { "kind": "suggestion", "language": "en", "intent": "suggestion", "text": "what should I eat now?" },
+    { "kind": "suggestion", "language": "en", "intent": "suggestion", "text": "I'm still 600 kcal short, any ideas?" },
+    {
+        "kind": "suggestion",
+        "language": "en",
+        "intent": "suggestion",
+        "text": "suggest a high protein snack for tonight"
+    },
+    { "kind": "suggestion", "language": "vi", "intent": "suggestion", "text": "giờ nên ăn gì cho đủ đạm?" },
+    { "kind": "suggestion", "language": "vi", "intent": "suggestion", "text": "gợi ý món tối nay đi" },
+    { "kind": "suggestion", "language": "vi", "intent": "suggestion", "text": "còn thiếu calo, ăn gì thêm?" },
+    { "kind": "suggestion", "language": "mix", "intent": "suggestion", "text": "suggest món gì ăn tối nay" },
+    { "kind": "suggestion", "language": "mix", "intent": "suggestion", "text": "còn thiếu protein, snack gì ok?" },
+    { "kind": "suggestion", "language": "mix", "intent": "suggestion", "text": "ăn gì để hit target hôm nay" },
+
     { "kind": "memory", "language": "en", "intent": null, "memory": true, "text": "I'm allergic to shrimp" },
     { "kind": "memory", "language": "en", "intent": null, "memory": true, "text": "I don't eat beef" },
     {

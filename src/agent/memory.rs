@@ -6,20 +6,22 @@ use serde_json::json;
 
 use super::{CONFIDENT, Failure, Readers, Reading, cascade, spent};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
-use crate::models::{AiConnection, Memory, MemorySource, Message, RememberedCard, User};
+use crate::models::{Activity, AiConnection, Memory, MemorySource, Message, RememberedCard, Subject, User};
 
 const REMEMBER: &str = "remember";
 
-/// Saves what the message states as new Memories, or nothing when it states no lasting fact.
+/// Saves what the message states as new Memories, or nothing when it states no lasting fact. The calls are
+/// counted against `asked`, the message being answered.
 pub async fn remember(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
+    asked: &Message,
     message: &Message,
-    text: &str,
 ) -> Result<Vec<RememberedCard>, Failure> {
+    let text = message.text.as_str();
     let reading = states_a_fact(ai, &Readers::of(connection), text).await?;
-    spent(connection, message, &reading.spent).await?;
+    spent(connection, asked, &reading.spent).await?;
     if !reading.value {
         return Ok(Vec::new());
     }
@@ -44,14 +46,21 @@ pub async fn remember(
         if known.iter().chain(&saved).any(|memory| same(&memory.text, &fact)) {
             continue;
         }
-        saved.push(
-            create!(Memory {
-                user_id: member.id,
-                text: fact,
-                source: MemorySource::Thread,
-            })
-            .await?,
-        );
+        let memory = create!(Memory {
+            user_id: member.id,
+            text: fact,
+            source: MemorySource::Thread,
+        })
+        .await?;
+        create!(Activity {
+            user_id: member.id,
+            message_id: Some(message.id),
+            subject_type: Subject::Memory,
+            subject_id: memory.id,
+            summary: format!("Saved a Memory: {}", memory.text),
+        })
+        .await?;
+        saved.push(memory);
     }
 
     Ok(saved
@@ -76,6 +85,7 @@ pub async fn states_a_fact(ai: &dyn AiClient, readers: &Readers, text: &str) -> 
             "A lasting fact the Member states: a food dislike or allergy, an injury, their schedule, \
              their budget, or an instruction from their PT.",
         );
+
     let reading = cascade(ai, readers, &decision).await?;
 
     Ok(Reading {

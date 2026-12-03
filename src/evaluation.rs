@@ -51,13 +51,14 @@ pub enum Kind {
     SmallTalk,
     TrainingPlan,
     PlannedDay,
+    Suggestion,
     Memory,
     CheckInAnswer,
     Unclear,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 14] = [
         Kind::WeighIn,
         Kind::Meal,
         Kind::Workout,
@@ -68,6 +69,7 @@ impl Kind {
         Kind::SmallTalk,
         Kind::TrainingPlan,
         Kind::PlannedDay,
+        Kind::Suggestion,
         Kind::Memory,
         Kind::CheckInAnswer,
         Kind::Unclear,
@@ -206,7 +208,7 @@ pub async fn read(ai: &dyn AiClient, readers: &Readers, labeled: Labeled) -> Res
         });
     }
 
-    let reading = agent::classify(ai, readers, &labeled.text).await?;
+    let reading = agent::classify(ai, readers, &labeled.text, None).await?;
     let memory = agent::states_a_fact(ai, readers, &labeled.text).await?;
 
     Ok(Outcome {
