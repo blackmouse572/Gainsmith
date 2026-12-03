@@ -362,7 +362,7 @@ async fn a_food_item_correction_edits_the_meal_and_records_usage(app: Applicatio
         .filter(AiUsage::message_id.eq(message.id))
         .get()
         .await?;
-    assert_eq!(spent.len(), 2, "the intent and the correction");
+    assert_eq!(spent.len(), 3, "the intent, the Memory check and the correction");
 
     latest_activity(&member).await?.undo().await?;
     let items = meal.items().await?;
