@@ -8,8 +8,8 @@ use laravel::time::Dates;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{CONFIDENT, Failure, Reply};
-use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
+use super::{CONFIDENT, Failure, Reply, record_usage};
+use crate::ai::{self, AiClient, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
     Activity, AiConnection, Card, DayOutline, Exercise, PlannedDay, PlannedProgress, Subject, User, Workout,
@@ -71,7 +71,7 @@ pub async fn log(
 ) -> Result<Reply, Failure> {
     let logged = match parse(text) {
         Some(logged) => logged,
-        None => match extract(ai, connection, member, text).await? {
+        None => match extract(ai, connection, member, text, message_id).await? {
             Some(logged) => logged,
             None => {
                 return Ok(Reply::new(
@@ -86,7 +86,7 @@ pub async fn log(
 
     let mut exercises = Vec::with_capacity(logged.exercises.len());
     for line in logged.exercises {
-        let (exercise, new) = resolve(ai, connection, member.id, &line.name).await?;
+        let (exercise, new) = resolve(ai, connection, member.id, message_id, &line.name).await?;
         exercises.push((exercise, new, line.sets));
     }
 
@@ -207,6 +207,7 @@ async fn extract(
     connection: &AiConnection,
     member: &User,
     text: &str,
+    message_id: i64,
 ) -> Result<Option<Logged>, Failure> {
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
@@ -219,6 +220,7 @@ async fn extract(
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
+    record_usage(connection, member.id, message_id, main_model, generated.usage).await?;
 
     let Some(call) = generated.tool_calls.into_iter().find(|call| call.name == "log_workout") else {
         return Ok(None);
@@ -301,6 +303,7 @@ async fn resolve(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member_id: i64,
+    message_id: i64,
     name: &str,
 ) -> Result<(Exercise, bool), Failure> {
     if let Some(exercise) = Exercise::find_by_name(member_id, name).await? {
@@ -322,7 +325,7 @@ async fn resolve(
     }
     let decision = decision.option(NEW, "A different exercise from all of these.");
 
-    let picked = pick(ai, connection, &decision).await?;
+    let picked = pick(ai, connection, member_id, message_id, &decision).await?;
     match existing
         .into_iter()
         .find(|exercise| picked.as_deref() == Some(key(exercise).as_str()))
@@ -340,7 +343,13 @@ fn key(exercise: &Exercise) -> String {
 }
 
 /// The decision model's confident choice, cascading to the main model when it is unsure.
-async fn pick(ai: &dyn AiClient, connection: &AiConnection, decision: &Decision) -> Result<Option<String>, AiError> {
+async fn pick(
+    ai: &dyn AiClient,
+    connection: &AiConnection,
+    member_id: i64,
+    message_id: i64,
+    decision: &Decision,
+) -> Result<Option<String>, Failure> {
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
 
@@ -350,6 +359,9 @@ async fn pick(ai: &dyn AiClient, connection: &AiConnection, decision: &Decision)
     }
     for (credentials, model) in tries {
         let decided = ai.decide(&credentials, model, decision).await?;
+        if let Some(decided) = &decided {
+            record_usage(connection, member_id, message_id, model, decided.usage).await?;
+        }
         if let Some(decided) = decided.filter(|decided| decided.confidence() >= CONFIDENT) {
             return Ok(Some(decided.choice));
         }

@@ -4,7 +4,7 @@
 use laravel::model::create;
 use serde_json::json;
 
-use super::{CONFIDENT, Failure, Readers, Reading, cascade, spent};
+use super::{CONFIDENT, Failure, Readers, Reading, cascade, record_usage, spent};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
 use crate::models::{Activity, AiConnection, Memory, MemorySource, Message, RememberedCard, Subject, User};
 
@@ -34,6 +34,7 @@ pub async fn remember(
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
+    record_usage(connection, asked.user_id, asked.id, main_model, generated.usage).await?;
 
     let mut saved: Vec<Memory> = Vec::new();
     for fact in generated

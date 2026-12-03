@@ -6,7 +6,7 @@ use laravel::time::{Timestamp, civil};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Failure, Reply};
+use super::{Failure, Reply, record_usage};
 use crate::ai::{self, AiClient, Generation, Tool};
 use crate::check_ins;
 use crate::models::{AiConnection, Card, CheckIn, CheckInKind, ConfirmCard, ConfirmState, Message, Repeats, User};
@@ -36,6 +36,7 @@ pub async fn schedule(
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
+    record_usage(connection, member.id, subject.id, main_model, generated.usage).await?;
 
     let asked = generated
         .tool_calls
