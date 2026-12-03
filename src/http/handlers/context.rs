@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{BodyStats, DailyTarget, Memory, PlanOutline, TrainingPlan, User, WeighIn};
+use crate::models::{BodyStats, DailyTarget, Memory, Message, PlanOutline, TrainingPlan, User, WeighIn};
 
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Context"));
@@ -16,14 +16,44 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     ))
 }
 
+/// How many recent photos Context shows.
+const RECENT_PHOTOS: u64 = 12;
+
 /// Everything the agent uses about the Member, as the Context page and the Thread's WorkPanel show it.
-/// Photos join once their ticket lands.
 #[derive(Debug, Serialize)]
 pub struct Context {
     memories: Vec<Memory>,
     daily_target: Option<DailyTarget>,
     body: Option<Body>,
     training_plan: Option<PlanOutline>,
+    photos: Vec<Photo>,
+}
+
+/// A photo the Member sent in the Thread, newest first. Undone Meals take theirs with them.
+#[derive(Debug, Serialize)]
+struct Photo {
+    url: String,
+    caption: String,
+    sent_at: Timestamp,
+}
+
+impl Photo {
+    async fn recent(member_id: i64) -> laravel::Result<Vec<Self>> {
+        Ok(Message::query()
+            .filter(Message::user_id.eq(member_id))
+            .filter(Message::photo_path.is_not_null())
+            .order_by(Message::id.desc())
+            .limit(RECENT_PHOTOS)
+            .get()
+            .await?
+            .into_iter()
+            .map(|message| Self {
+                url: format!("/messages/{}/photo", message.id),
+                caption: message.text,
+                sent_at: message.created_at,
+            })
+            .collect())
+    }
 }
 
 impl Context {
@@ -36,6 +66,7 @@ impl Context {
                 Some(plan) => Some(plan.outline().await?),
                 None => None,
             },
+            photos: Photo::recent(member_id).await?,
         })
     }
 }

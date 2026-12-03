@@ -16,17 +16,20 @@ import type { Context } from '@/components/context/types';
 import { CheckInMessage } from '@/components/thread/check-in-message';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
+import { PhotoMessage } from '@/components/thread/photo-message';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
 import { RememberedNote } from '@/components/thread/remembered-note';
 import { StreamingText } from '@/components/thread/streaming-text';
 import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
 import { liveUpdates } from '@/lib/echo';
+import { shrinkPhoto } from '@/lib/shrink-photo';
 
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
 type Props = { messages: ThreadMessage[]; composer: ComposerInfo; context: Context };
 type Answer = { intent: Intent; about_id: number };
+type Upload = { image: string; caption: string; progress: number };
 
 export default function Thread({ messages, composer, context }: Props) {
     const clock = new Intl.DateTimeFormat('en-GB', {
@@ -36,6 +39,7 @@ export default function Thread({ messages, composer, context }: Props) {
     });
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string>();
+    const [upload, setUpload] = useState<Upload>();
     const [streamed, setStreamed] = useState<Record<number, string>>({});
     const end = useRef<HTMLDivElement>(null);
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
@@ -57,7 +61,7 @@ export default function Thread({ messages, composer, context }: Props) {
 
     useEffect(() => {
         end.current?.scrollIntoView({ block: 'end' });
-    }, [messages.length, streamed]);
+    }, [messages.length, streamed, upload]);
 
     const send = (text: string, answer?: Answer) =>
         router.post(
@@ -75,6 +79,33 @@ export default function Thread({ messages, composer, context }: Props) {
             },
         );
 
+    // A photo shows in the Thread at once with its upload progress, then as the Member's message the app reads...
+    const sendPhoto = async (text: string, original: File) => {
+        setSending(true);
+        setError(undefined);
+        const photo = await shrinkPhoto(original);
+        const image = URL.createObjectURL(photo);
+        setUpload({ image, caption: text, progress: 0 });
+
+        router.post(
+            '/thread/messages',
+            { text, photo },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                only: ['messages', 'today', 'context'],
+                onProgress: (event) =>
+                    setUpload((upload) => upload && { ...upload, progress: event?.percentage ?? upload.progress }),
+                onError: (errors) => setError(errors.photo ?? errors.text),
+                onFinish: () => {
+                    setSending(false);
+                    setUpload(undefined);
+                    URL.revokeObjectURL(image);
+                },
+            },
+        );
+    };
+
     const last = messages.at(-1);
 
     return (
@@ -90,7 +121,7 @@ export default function Thread({ messages, composer, context }: Props) {
 
             <div className="flex h-full flex-col">
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                    {messages.length === 0 ? (
+                    {messages.length === 0 && !upload ? (
                         <div className="flex min-h-full items-center justify-center">
                             <EmptyState title="What did you eat, lift or weigh?">
                                 Tell me in your own words, in English or Vietnamese. I'll log it and keep you on pace
@@ -101,7 +132,14 @@ export default function Thread({ messages, composer, context }: Props) {
                         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
                             {messages.map((message) => (
                                 <Fragment key={message.id}>
-                                    {message.author === 'member' ? (
+                                    {message.author === 'member' && (message.photo_path || !message.text) ? (
+                                        <PhotoMessage
+                                            state={message.status === 'pending' ? 'analysing' : 'sent'}
+                                            image={message.photo_path && `/messages/${message.id}/photo`}
+                                            caption={message.text}
+                                            time={clock.format(new Date(message.created_at))}
+                                        />
+                                    ) : message.author === 'member' ? (
                                         <MessageBubble
                                             from="member"
                                             text={message.text}
@@ -125,6 +163,7 @@ export default function Thread({ messages, composer, context }: Props) {
                                                     fresh={!shownAtLoad.has(message.id)}
                                                     answerable={message === last && !sending}
                                                     onAnswer={send}
+                                                    onReply={(text) => send(text)}
                                                 />
                                             ))}
                                         </>
@@ -134,13 +173,26 @@ export default function Thread({ messages, composer, context }: Props) {
                                     )}
                                 </Fragment>
                             ))}
+                            {upload && (
+                                <PhotoMessage
+                                    state="uploading"
+                                    image={upload.image}
+                                    progress={upload.progress}
+                                    caption={upload.caption}
+                                />
+                            )}
                             <div ref={end} />
                         </div>
                     )}
                 </div>
 
                 <div className="mx-auto w-full max-w-3xl px-4 pb-4">
-                    <Composer model={composer.model} sending={sending} error={error} onSend={(text) => send(text)} />
+                    <Composer
+                        model={composer.model}
+                        sending={sending}
+                        error={error}
+                        onSend={(text, photo) => (photo ? sendPhoto(text, photo) : send(text))}
+                    />
                 </div>
             </div>
         </AppLayout>
@@ -152,11 +204,13 @@ function ThreadCard({
     fresh,
     answerable,
     onAnswer,
+    onReply,
 }: {
     card: CardData;
     fresh: boolean;
     answerable: boolean;
     onAnswer: (text: string, answer: Answer) => void;
+    onReply: (text: string) => void;
 }) {
     switch (card.type) {
         case 'weigh_in':
@@ -174,9 +228,24 @@ function ThreadCard({
         case 'question':
             return (
                 <QuestionPrompt
-                    card={card}
+                    question={card.question}
+                    hint={card.hint}
+                    options={card.options.map((option) => option.label)}
                     answerable={answerable}
-                    onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
+                    onAnswer={(index) => {
+                        const option = card.options[index];
+                        onAnswer(option.label, { intent: option.intent, about_id: card.about_id });
+                    }}
+                />
+            );
+        case 'follow_up':
+            return (
+                <QuestionPrompt
+                    question={card.question}
+                    hint="Or just type it. I've logged my best guess either way."
+                    options={card.options}
+                    answerable={answerable && !card.closed}
+                    onAnswer={(index) => onReply(card.options[index])}
                 />
             );
         case 'fix_ai_key':

@@ -12,11 +12,28 @@ pub struct Meal {
     pub slot: Slot,
     pub eaten_at: Timestamp,
     pub day: civil::Date,
+    /// The plate photo the Meal was read from, on the private disk. The Member's message points at the same file.
+    pub photo_path: Option<String>,
+    /// The one short question asked when the main model was unsure about portions.
+    pub follow_up: Option<String>,
+    /// Set by the Member's next message, whether it answered the question or moved on.
+    pub follow_up_closed_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 impl Meal {
+    /// Where the Thread loads the Meal's photo from: the Member message that carried it.
+    pub fn photo_url(&self) -> Option<String> {
+        self.photo_path.as_ref()?;
+        self.message_id.map(|id| format!("/messages/{id}/photo"))
+    }
+
+    /// Some Food Item is still a best guess.
+    pub fn is_low_confidence(items: &[FoodItem]) -> bool {
+        items.iter().any(|item| item.low_confidence)
+    }
+
     pub async fn items(&self) -> laravel::Result<Vec<FoodItem>> {
         FoodItem::query()
             .filter(FoodItem::meal_id.eq(self.id))
@@ -66,6 +83,9 @@ pub struct FoodItem {
     pub amount: String,
     pub calories: i64,
     pub protein_g: f64,
+    /// A best guess the Member hasn't confirmed, such as a portion read from a photo.
+    #[default]
+    pub low_confidence: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

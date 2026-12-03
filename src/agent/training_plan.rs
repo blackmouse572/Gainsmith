@@ -3,11 +3,11 @@
 use serde_json::json;
 
 use super::{Failure, Reply};
-use crate::ai::{self, AiClient, AiError, Generation, Image, Tool};
+use crate::ai::{self, AiClient, Generation, Image, Tool};
 use crate::day;
 use crate::models::{
-    AiConnection, Card, DayDraft, ExerciseTarget, Message, PlanCard, PlanCardState, PlanDraft, PlanSource, PlannedDay,
-    PlannedDayCard, TrainingPlan, User, weekday_name,
+    AiConnection, AiUsage, Card, DayDraft, ExerciseTarget, Message, PlanCard, PlanCardState, PlanDraft, PlanSource,
+    PlannedDay, PlannedDayCard, Purpose, TrainingPlan, User, weekday_name,
 };
 
 const SAVE_PLAN: &str = "save_training_plan";
@@ -47,13 +47,15 @@ pub fn asks_for_today(text: &str) -> bool {
     TODAY.contains(&text.as_str())
 }
 
-/// Has the main model read a plan from text, a photo or both. `None` when it finds no plan.
+/// Has the main model read a plan from text, a photo or both. `None` when it finds no plan. The call is saved to
+/// the usage estimate, against the message when the plan came from the Thread.
 pub async fn read(
     ai: &dyn AiClient,
     connection: &AiConnection,
     text: &str,
     photo: Option<Image>,
-) -> Result<Option<PlanDraft>, AiError> {
+    message_id: Option<i64>,
+) -> Result<Option<PlanDraft>, Failure> {
     let mut message = ai::Message::user(if text.trim().is_empty() {
         "Here is my Training Plan."
     } else {
@@ -69,6 +71,15 @@ pub async fn read(
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
+    AiUsage::record(
+        connection.user_id,
+        message_id,
+        connection.provider,
+        main_model,
+        Purpose::Message,
+        generated.usage,
+    )
+    .await?;
 
     Ok(generated
         .tool_calls
@@ -178,15 +189,24 @@ pub(super) async fn propose(
     connection: &AiConnection,
     member: &User,
     subject: &Message,
+    photo: Option<Image>,
 ) -> Result<Reply, Failure> {
-    let Some(draft) = read(ai, connection, &subject.text, None).await? else {
-        return Ok(Reply::new(
+    let from_photo = photo.is_some();
+    let Some(draft) = read(ai, connection, &subject.text, photo, Some(subject.id)).await? else {
+        return Ok(Reply::new(if from_photo {
+            "I couldn't read a Training Plan in that photo. Try a sharper, straight-on photo of the sheet, or type \
+             each day on its own line."
+        } else {
             "I couldn't find a Training Plan in that. Send each day with its exercises, one day per line, \
-             like \"T2 Push: Bench press 60kg 4x8\".",
-        ));
+             like \"T2 Push: Bench press 60kg 4x8\"."
+        }));
     };
     let current = TrainingPlan::current(member.id).await?;
-    let plan = TrainingPlan::save_draft(member.id, &draft, PlanSource::Text, None).await?;
+    let (source, photo_path) = match &subject.photo_path {
+        Some(path) if from_photo => (PlanSource::Photo, Some(path.clone())),
+        _ => (PlanSource::Text, None),
+    };
+    let plan = TrainingPlan::save_draft(member.id, &draft, source, photo_path).await?;
 
     let text = match &current {
         Some(_) => "Here is the new plan as I read it. Confirm and I'll switch to it; past Workouts stay as they are.",
@@ -205,7 +225,7 @@ pub(super) async fn propose(
 pub(super) async fn today(member: &User) -> laravel::Result<Reply> {
     let Some(plan) = TrainingPlan::current(member.id).await? else {
         return Ok(Reply::new(
-            "You don't have a Training Plan yet. Send me your PT's plan, as text, and I'll set it up.",
+            "You don't have a Training Plan yet. Send me your PT's plan, as text or a photo, and I'll set it up.",
         ));
     };
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;

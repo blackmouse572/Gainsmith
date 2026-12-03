@@ -1,5 +1,6 @@
 mod cards;
 pub mod messages;
+pub mod photos;
 
 use laravel::auth::Authenticated;
 use laravel::head::{self, Head};
