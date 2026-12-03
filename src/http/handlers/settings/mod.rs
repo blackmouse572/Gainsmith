@@ -1,6 +1,7 @@
 pub mod account;
 pub mod ai_providers;
 pub mod quiet_hours;
+pub mod target_suggestions;
 pub mod targets;
 
 use laravel::prelude::*;

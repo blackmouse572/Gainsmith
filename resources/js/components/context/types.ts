@@ -27,12 +27,19 @@ export interface Body {
     goal_weight_kg: number;
 }
 
+export interface Photo {
+    url: string;
+    caption: string;
+    sent_at: string;
+}
+
 /** Everything the agent uses about the Member, from `context::Context`. */
 export interface Context {
     memories: Memory[];
     daily_target: DailyTarget | null;
     body: Body | null;
     training_plan: PlanOutline | null;
+    photos: Photo[];
 }
 
 export const MEMORY_MAX_LENGTH = 140;

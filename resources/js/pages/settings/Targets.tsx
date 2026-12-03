@@ -9,7 +9,7 @@ import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
 
 type CheckInRow = {
     id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder';
+    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace' | 'weekly_review';
     title: string;
     description: string;
     time: string;
@@ -17,6 +17,15 @@ type CheckInRow = {
 };
 
 type Timing = { time_zone: string; quiet_from: string; quiet_until: string };
+
+type Target = {
+    calories: number;
+    protein_g: number;
+    source: 'calculated' | 'adjusted' | 'pt';
+    suggests_targets: boolean;
+};
+
+const sources = { calculated: 'Calculated from your body stats', adjusted: 'Adjusted by you', pt: 'Set by your PT' };
 
 const halfHours = Array.from({ length: 48 }, (_, index) => {
     const hours = String(Math.floor(index / 2)).padStart(2, '0');
@@ -30,7 +39,15 @@ function timesWith(current: string) {
 
 const save = { preserveScroll: true, preserveState: true } as const;
 
-export default function Targets({ check_ins, timing }: { check_ins: CheckInRow[]; timing: Timing }) {
+export default function Targets({
+    check_ins,
+    timing,
+    target,
+}: {
+    check_ins: CheckInRow[];
+    timing: Timing;
+    target: Target | null;
+}) {
     const change = (row: CheckInRow, next: Partial<Pick<CheckInRow, 'enabled' | 'time'>>) => {
         const { enabled, time } = { ...row, ...next };
         router.put(`/check-ins/${row.id}`, { enabled, time }, save);
@@ -43,6 +60,33 @@ export default function Targets({ check_ins, timing }: { check_ins: CheckInRow[]
             title="Targets and check-ins"
             description="The numbers the coach holds you to, and when it reaches out first."
         >
+            {target && (
+                <SettingsGroup
+                    title="Daily Target"
+                    description="What Today, Progress and every Suggestion Card measure against."
+                >
+                    <Rows>
+                        <Row title="Current target" description={sources[target.source]}>
+                            <span className="text-sm tabular-nums">
+                                {target.calories.toLocaleString('en')} kcal · {target.protein_g} g protein
+                            </span>
+                        </Row>
+                        <Row
+                            title="Suggest a new target each Sunday"
+                            description="The Weekly Review proposes one. You always choose whether to apply it."
+                        >
+                            <Switch
+                                checked={target.suggests_targets}
+                                onCheckedChange={(enabled) =>
+                                    router.put('/settings/target-suggestions', { enabled }, save)
+                                }
+                                aria-label="Suggest a new target each Sunday"
+                            />
+                        </Row>
+                    </Rows>
+                </SettingsGroup>
+            )}
+
             <SettingsGroup title="Check-ins" description="Messages the coach starts on its own, at times you set.">
                 <Rows>
                     {check_ins.map((row) => (
@@ -70,7 +114,7 @@ export default function Targets({ check_ins, timing }: { check_ins: CheckInRow[]
                             >
                                 {timesWith(row.time).map((time) => (
                                     <NativeSelectOption key={time} value={time}>
-                                        {time}
+                                        {row.kind === 'weekly_review' ? `Sun ${time}` : time}
                                     </NativeSelectOption>
                                 ))}
                             </NativeSelect>

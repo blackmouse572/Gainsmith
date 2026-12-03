@@ -3,7 +3,8 @@
 
 use laravel::db;
 use laravel::model::create;
-use laravel::time::civil;
+use laravel::prelude::*;
+use laravel::time::Dates;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -11,8 +12,8 @@ use super::{CONFIDENT, Failure, Reply};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, DayOutline, Exercise, ExerciseTarget, PlannedDay, PlannedProgress, Subject, User,
-    Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
+    Activity, AiConnection, Card, DayOutline, Exercise, PlannedDay, PlannedProgress, Subject, User, Workout,
+    WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
 };
 
 const MOST_REPS: i64 = 100;
@@ -30,6 +31,8 @@ Put anything that is not a set, such as how it felt, in note.";
 pub struct Logged {
     pub exercises: Vec<Line>,
     pub note: Option<String>,
+    /// How many Days back the Member did it: 0 for today.
+    pub days_back: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +71,7 @@ pub async fn log(
 ) -> Result<Reply, Failure> {
     let logged = match parse(text) {
         Some(logged) => logged,
-        None => match extract(ai, connection, text).await? {
+        None => match extract(ai, connection, member, text).await? {
             Some(logged) => logged,
             None => {
                 return Ok(Reply::new(
@@ -77,6 +80,9 @@ pub async fn log(
             }
         },
     };
+    if logged.days_back > day::MOST_DAYS_BACK {
+        return Ok(Reply::new(day::TOO_FAR_BACK));
+    }
 
     let mut exercises = Vec::with_capacity(logged.exercises.len());
     for line in logged.exercises {
@@ -84,7 +90,7 @@ pub async fn log(
         exercises.push((exercise, new, line.sets));
     }
 
-    Ok(record(member, message_id, exercises, logged.note).await?)
+    Ok(record(member, message_id, exercises, logged.note, logged.days_back).await?)
 }
 
 /// Plain set notation, one or more Exercises split by new lines or semicolons. `None` when any part is unclear.
@@ -178,6 +184,8 @@ struct ToolWorkout {
     #[serde(default)]
     exercises: Vec<ToolExercise>,
     note: Option<String>,
+    #[serde(default)]
+    days_ago: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -194,9 +202,18 @@ struct ToolSet {
 }
 
 /// The main model reads what plain matching couldn't, through the log_workout tool.
-async fn extract(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<Option<Logged>, AiError> {
+async fn extract(
+    ai: &dyn AiClient,
+    connection: &AiConnection,
+    member: &User,
+    text: &str,
+) -> Result<Option<Logged>, Failure> {
+    let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
-        system: READER.into(),
+        system: format!(
+            "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago.",
+            today.strftime("%A %-d %B %Y")
+        ),
         messages: vec![ai::Message::user(text)],
         tools: vec![log_workout()],
     };
@@ -238,6 +255,7 @@ async fn extract(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Re
             .note
             .map(|note| note.trim().to_owned())
             .filter(|note| !note.is_empty()),
+        days_back: workout.days_ago.unwrap_or_default().max(0),
     }))
 }
 
@@ -269,7 +287,8 @@ fn log_workout() -> Tool {
                         "required": ["name", "sets"]
                     }
                 },
-                "note": { "type": ["string", "null"], "description": "Anything that is not a set." }
+                "note": { "type": ["string", "null"], "description": "Anything that is not a set." },
+                "days_ago": { "type": "integer", "description": "0 when done today, 1 for yesterday, and so on." }
             },
             "required": ["exercises", "note"]
         }),
@@ -345,10 +364,11 @@ async fn record(
     message_id: i64,
     exercises: Vec<(Exercise, bool, Vec<Set>)>,
     note: Option<String>,
+    days_back: i64,
 ) -> laravel::Result<Reply> {
-    let performed_at = laravel::now().timestamp();
-    let today = day::of(performed_at, &member.time_zone)?;
-    let planned_day = PlannedDay::for_day(member.id, today).await?;
+    let now = laravel::now().timestamp();
+    let performed_at = now.minus(days_back.days());
+    let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
     let summary = format!(
         "Workout: {}",
         exercises
@@ -363,7 +383,7 @@ async fn record(
             user_id: member.id,
             message_id: Some(message_id),
             note: note.clone(),
-            planned_day_id: planned_day.as_ref().map(|planned| planned.id),
+            planned_day_id: planned_day.as_ref().map(|planned_day| planned_day.id),
             performed_at,
         })
         .await?;
@@ -394,31 +414,18 @@ async fn record(
     })
     .await?;
 
-    let targets = match &planned_day {
-        Some(planned) => targets_of(member.id, planned).await?,
-        None => Vec::new(),
-    };
     let planned = match &planned_day {
-        Some(planned) => Some(PlannedProgress {
-            name: planned.name.clone(),
-            total: targets.len(),
-            left: left_today(member, planned.id, today, &targets).await?,
-        }),
+        Some(planned_day) => Some(progress(member, planned_day, &workout, &exercises).await?),
         None => None,
     };
-
     let card = WorkoutCard {
         activity_id: activity.id,
         workout_id: workout.id,
         time: day::clock(performed_at, &member.time_zone)?,
-        day: today,
+        day: day::of(performed_at, &member.time_zone)?,
         exercises: exercises
             .into_iter()
             .map(|(exercise, new, sets)| WorkoutCardExercise {
-                target: targets
-                    .iter()
-                    .find(|(id, _)| *id == Some(exercise.id))
-                    .map(|(_, target)| target.clone()),
                 exercise_id: exercise.id,
                 name: exercise.name,
                 new,
@@ -436,49 +443,66 @@ async fn record(
         undone: false,
     };
 
-    Ok(Reply::new(text(&card)).card(Card::Workout(card)))
-}
-
-/// Each planned Exercise with the Member's Exercise it names, when they have logged one by that name.
-async fn targets_of(member_id: i64, planned: &DayOutline) -> laravel::Result<Vec<(Option<i64>, ExerciseTarget)>> {
-    let mut targets = Vec::with_capacity(planned.exercises.len());
-    for target in &planned.exercises {
-        let exercise = Exercise::find_by_name(member_id, &target.name).await?;
-        targets.push((exercise.map(|exercise| exercise.id), target.clone()));
+    let mut text = text(&card);
+    if days_back > 0 {
+        text.push_str(&format!(
+            " It counts for {}.",
+            day::label(card.day, day::of(now, &member.time_zone)?)
+        ));
     }
 
-    Ok(targets)
+    Ok(Reply::new(text).card(Card::Workout(card)))
 }
 
-/// The planned Exercises that no Workout on this Planned Day has done yet today, this one included.
-async fn left_today(
+/// Matches the Planned Day's exercises to this Workout and to earlier Workouts on the same Day and Planned Day,
+/// through the Member's Exercise names and aliases.
+async fn progress(
     member: &User,
-    planned_day_id: i64,
-    today: civil::Date,
-    targets: &[(Option<i64>, ExerciseTarget)],
-) -> laravel::Result<Vec<ExerciseTarget>> {
-    let workout_ids: Vec<i64> = Workout::query()
+    planned_day: &DayOutline,
+    workout: &Workout,
+    logged: &[(Exercise, bool, Vec<Set>)],
+) -> laravel::Result<PlannedProgress> {
+    let today = day::of(workout.performed_at, &member.time_zone)?;
+    let mut earlier_ids = Vec::new();
+    for earlier in Workout::query()
         .filter(Workout::user_id.eq(member.id))
-        .filter(Workout::planned_day_id.eq(planned_day_id))
-        .filter(Workout::performed_at.ge(day::starts_at(today, &member.time_zone)?))
+        .filter(Workout::planned_day_id.eq(planned_day.id))
+        .filter(Workout::id.ne(workout.id))
+        .filter(Workout::performed_at.gt(workout.performed_at.minus(2.days())))
         .get()
         .await?
-        .into_iter()
-        .map(|workout| workout.id)
-        .collect();
-    let done: Vec<i64> = WorkoutSet::query()
-        .filter(WorkoutSet::workout_id.is_in(workout_ids))
-        .get()
-        .await?
-        .into_iter()
-        .map(|set| set.exercise_id)
-        .collect();
+    {
+        if day::of(earlier.performed_at, &member.time_zone)? == today {
+            earlier_ids.push(earlier.id);
+        }
+    }
+    let mut done_ids: Vec<i64> = logged.iter().map(|(exercise, _, _)| exercise.id).collect();
+    if !earlier_ids.is_empty() {
+        let sets = WorkoutSet::query()
+            .filter(WorkoutSet::workout_id.is_in(earlier_ids))
+            .get()
+            .await?;
+        done_ids.extend(sets.into_iter().map(|set| set.exercise_id));
+    }
 
-    Ok(targets
-        .iter()
-        .filter(|(id, _)| !id.is_some_and(|id| done.contains(&id)))
-        .map(|(_, target)| target.clone())
-        .collect())
+    let mut remaining = Vec::new();
+    for target in &planned_day.exercises {
+        let exercise = Exercise::find_by_name(member.id, &target.name).await?;
+        let done = exercise.is_some_and(|exercise| done_ids.contains(&exercise.id))
+            || logged
+                .iter()
+                .any(|(logged, _, _)| logged.name.eq_ignore_ascii_case(target.name.trim()));
+        if !done {
+            remaining.push(target.clone());
+        }
+    }
+
+    Ok(PlannedProgress {
+        day_name: planned_day.name.clone(),
+        done: planned_day.exercises.len() - remaining.len(),
+        total: planned_day.exercises.len(),
+        remaining,
+    })
 }
 
 fn text(card: &WorkoutCard) -> String {
@@ -502,11 +526,10 @@ fn text(card: &WorkoutCard) -> String {
     }
 
     if let Some(planned) = &card.planned {
-        let left: Vec<String> = planned.left.iter().map(|target| target.name.clone()).collect();
-        match left.len() {
-            0 => text.push_str(&format!(" That's everything planned for {}.", planned.name)),
-            _ => text.push_str(&format!(" Still planned for {}: {}.", planned.name, sentence(&left))),
-        }
+        text.push_str(&format!(
+            " That's {} of {} planned for {}.",
+            planned.done, planned.total, planned.day_name
+        ));
     }
 
     text

@@ -12,14 +12,11 @@ export function SetRow({
     exercise,
     sets,
     status = 'done',
-    target,
     badge,
 }: {
     exercise: string;
     sets: string;
     status?: SetRowStatus;
-    /** What the Planned Day asked for, like "Plan 80×8×3". */
-    target?: string;
     badge?: string;
 }) {
     const muted = status === 'planned' || status === 'missed';
@@ -44,17 +41,14 @@ export function SetRow({
             >
                 {!muted && <Check />}
             </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-                <span
-                    className={cn(
-                        'truncate text-sm font-medium',
-                        muted && 'text-muted-foreground',
-                        status === 'missed' && 'line-through',
-                    )}
-                >
-                    {exercise}
-                </span>
-                {target && <span className="truncate font-mono text-[11px] text-muted-foreground">{target}</span>}
+            <span
+                className={cn(
+                    'min-w-0 flex-1 truncate text-sm font-medium',
+                    muted && 'text-muted-foreground',
+                    status === 'missed' && 'line-through',
+                )}
+            >
+                {exercise}
             </span>
             {status === 'pr' && (
                 <span className="flex-none rounded-full bg-plate px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-plate-foreground">

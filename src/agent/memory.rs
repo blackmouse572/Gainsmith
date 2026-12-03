@@ -4,20 +4,25 @@
 use laravel::model::create;
 use serde_json::json;
 
-use super::{CONFIDENT, Failure};
+use super::{CONFIDENT, Failure, Readers, Reading, cascade, spent};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
-use crate::models::{AiConnection, Memory, MemorySource, RememberedCard, User};
+use crate::models::{Activity, AiConnection, Memory, MemorySource, Message, RememberedCard, Subject, User};
 
 const REMEMBER: &str = "remember";
 
-/// Saves what the message states as new Memories, or nothing when it states no lasting fact.
+/// Saves what the message states as new Memories, or nothing when it states no lasting fact. The calls are
+/// counted against `asked`, the message being answered.
 pub async fn remember(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
-    text: &str,
+    asked: &Message,
+    message: &Message,
 ) -> Result<Vec<RememberedCard>, Failure> {
-    if !states_a_fact(ai, connection, text).await? {
+    let text = message.text.as_str();
+    let reading = states_a_fact(ai, &Readers::of(connection), text).await?;
+    spent(connection, asked, &reading.spent).await?;
+    if !reading.value {
         return Ok(Vec::new());
     }
 
@@ -41,14 +46,21 @@ pub async fn remember(
         if known.iter().chain(&saved).any(|memory| same(&memory.text, &fact)) {
             continue;
         }
-        saved.push(
-            create!(Memory {
-                user_id: member.id,
-                text: fact,
-                source: MemorySource::Thread,
-            })
-            .await?,
-        );
+        let memory = create!(Memory {
+            user_id: member.id,
+            text: fact,
+            source: MemorySource::Thread,
+        })
+        .await?;
+        create!(Activity {
+            user_id: member.id,
+            message_id: Some(message.id),
+            subject_type: Subject::Memory,
+            subject_id: memory.id,
+            summary: format!("Saved a Memory: {}", memory.text),
+        })
+        .await?;
+        saved.push(memory);
     }
 
     Ok(saved
@@ -60,10 +72,8 @@ pub async fn remember(
         .collect())
 }
 
-/// Only a confident yes counts: a Memory is never a guess.
-async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<bool, AiError> {
-    let decision_model = connection.decision_model.as_deref().unwrap_or_default();
-    let main_model = connection.main_model.as_deref().unwrap_or_default();
+/// Whether the message states a lasting fact. Only a confident yes counts: a Memory is never a guess.
+pub async fn states_a_fact(ai: &dyn AiClient, readers: &Readers, text: &str) -> Result<Reading<bool>, AiError> {
     let decision = Decision::new("Does the Member's message state a lasting fact about themselves?")
         .context(text)
         .option(
@@ -76,18 +86,15 @@ async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str)
              their budget, or an instruction from their PT.",
         );
 
-    let first = ai
-        .decide(&connection.decision_credentials(), decision_model, &decision)
-        .await?;
-    if let Some(decided) = first.filter(|decided| decided.confidence() >= CONFIDENT) {
-        return Ok(decided.choice == "memory");
-    }
-    if main_model == decision_model {
-        return Ok(false);
-    }
+    let reading = cascade(ai, readers, &decision).await?;
 
-    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
-    Ok(second.is_some_and(|decided| decided.confidence() >= CONFIDENT && decided.choice == "memory"))
+    Ok(Reading {
+        value: reading
+            .value
+            .is_some_and(|decided| decided.confidence() >= CONFIDENT && decided.choice == "memory"),
+        cascaded: reading.cascaded,
+        spent: reading.spent,
+    })
 }
 
 fn instructions(known: &[Memory]) -> String {

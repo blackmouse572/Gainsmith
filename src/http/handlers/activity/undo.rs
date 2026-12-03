@@ -1,50 +1,14 @@
 use laravel::auth::Authenticated;
-use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::models::{Activity, Meal, Subject, User, WeighIn, Workout};
+use crate::models::{Activity, User};
 
-/// Undo on a Card: removes the Entry (a Meal takes its Food Items with it) and keeps the Activity item, marked undone.
-pub async fn store(member: Authenticated<User>, mut activity: Activity) -> laravel::Result<Redirect> {
+/// Undo, on a Card or on the Activity page: puts things back as they were and keeps the item, marked undone.
+pub async fn store(member: Authenticated<User>, activity: Activity) -> laravel::Result<Redirect> {
     if activity.user_id != member.id {
         laravel::abort!(404);
     }
-    if activity.is_undone() {
-        return Ok(Redirect::back());
-    }
-
-    laravel::db::transaction(async |_tx| {
-        match activity.subject_type {
-            Subject::WeighIn => {
-                WeighIn::query()
-                    .filter(WeighIn::id.eq(activity.subject_id))
-                    .filter(WeighIn::user_id.eq(member.id))
-                    .delete()
-                    .await?;
-            }
-            Subject::Workout => {
-                Workout::query()
-                    .filter(Workout::id.eq(activity.subject_id))
-                    .filter(Workout::user_id.eq(member.id))
-                    .delete()
-                    .await?;
-            }
-            Subject::Meal => {
-                Meal::query()
-                    .filter(Meal::id.eq(activity.subject_id))
-                    .filter(Meal::user_id.eq(member.id))
-                    .delete()
-                    .await?;
-            }
-        }
-        update!(activity {
-            undone_at: Some(laravel::now().timestamp())
-        })
-        .await?;
-
-        Ok(())
-    })
-    .await?;
+    activity.undo().await?;
 
     Ok(Redirect::back())
 }

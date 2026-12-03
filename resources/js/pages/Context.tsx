@@ -1,4 +1,3 @@
-import { PlanDays } from '@/components/plan/plan-days';
 import { Plus } from '@gravity-ui/icons';
 import { useState } from 'react';
 
@@ -7,8 +6,8 @@ import {
     ContextSection,
     DailyTargetRows,
     NoMemories,
-    NoPhotos,
-    NoTrainingPlan,
+    PhotoGrid,
+    TrainingPlanSection,
 } from '@/components/context/context-sections';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
 import type { Context as ContextData } from '@/components/context/types';
@@ -53,11 +52,7 @@ export default function Context({ context }: { context: ContextData }) {
                             )}
                         </ContextSection>
                         <ContextSection title="Training Plan">
-                            {context.training_plan ? (
-                                <PlanDays days={context.training_plan.days} />
-                            ) : (
-                                <NoTrainingPlan />
-                            )}
+                            <TrainingPlanSection plan={context.training_plan} />
                         </ContextSection>
                     </div>
 
@@ -73,7 +68,7 @@ export default function Context({ context }: { context: ContextData }) {
                             </ContextSection>
                         )}
                         <ContextSection title="Photos you sent">
-                            <NoPhotos />
+                            <PhotoGrid photos={context.photos} />
                         </ContextSection>
                     </div>
                 </div>

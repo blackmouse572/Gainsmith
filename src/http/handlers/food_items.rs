@@ -17,7 +17,8 @@ pub struct FoodItemChange {
     pub protein_g: f64,
 }
 
-/// Edit on a Meal Card: the Member fixes one Food Item, and the Meal and Day totals follow from it.
+/// Edit on a Meal Card: the Member fixes one Food Item, and the Meal and Day totals follow from it. What the Member
+/// enters is no longer a guess.
 pub async fn update(
     member: Authenticated<User>,
     mut item: FoodItem,
@@ -32,7 +33,8 @@ pub async fn update(
         name: form.name.trim(),
         amount: form.amount.as_deref().unwrap_or_default().trim(),
         calories: form.calories,
-        protein_g: (form.protein_g * 10.0).round() / 10.0
+        protein_g: (form.protein_g * 10.0).round() / 10.0,
+        low_confidence: false
     })
     .await?;
 

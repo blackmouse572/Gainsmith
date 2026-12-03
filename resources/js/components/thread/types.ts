@@ -10,7 +10,8 @@ export type Intent =
     | 'small_talk'
     | 'training_plan'
     | 'planned_day'
-    | 'check_in';
+    | 'check_in'
+    | 'suggestion';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -43,7 +44,7 @@ export type FixAiKeyCardData = {
 export type CheckInCardData = {
     type: 'check_in';
     check_in_id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder';
+    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace';
     kicker: string;
     superseded: boolean;
 };
@@ -54,6 +55,24 @@ export type ConfirmCardData = {
     title: string;
     text: string;
     state: 'pending' | 'confirmed' | 'cancelled';
+};
+
+export type WeeklyReviewCardData = {
+    type: 'weekly_review';
+    weekly_review_id: number;
+    kicker: string;
+    title: string;
+    status: 'on_track' | 'off_track' | 'too_early';
+    starts_on: string;
+    ends_on: string;
+    change_kg: number | null;
+    logged_days: number;
+    calories: Progress;
+    protein: Progress;
+    workouts: number;
+    planned_workouts: number | null;
+    proposal: { from: number; to: number } | null;
+    state: 'pending' | 'applied' | 'kept' | 'undone' | 'outdated';
 };
 
 export type PlanCardData = {
@@ -80,16 +99,9 @@ export type WorkoutCardData = {
     workout_id: number;
     time: string;
     day: string;
-    exercises: {
-        exercise_id: number;
-        name: string;
-        new: boolean;
-        sets: WorkoutSetData[];
-        target: ExerciseTarget | null;
-    }[];
+    exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
     note: string | null;
-    /** Planned against done, when the Day has a Planned Day. */
-    planned: { name: string; total: number; left: ExerciseTarget[] } | null;
+    planned: { day_name: string; done: number; total: number; remaining: ExerciseTarget[] } | null;
     undone: boolean;
 };
 
@@ -110,12 +122,24 @@ export type CardData =
     | PlannedDayCardData
     | CheckInCardData
     | ConfirmCardData
-    | FixAiKeyCardData;
+    | FixAiKeyCardData
+    | WeeklyReviewCardData
+    | SuggestionCardData
+    | FollowUpCardData;
+
+export type FollowUpCardData = {
+    type: 'follow_up';
+    meal_id: number;
+    question: string;
+    options: string[];
+    closed: boolean;
+};
 
 export type ThreadMessage = {
     id: number;
     author: 'member' | 'agent';
     text: string;
+    photo_path: string | null;
     status: 'pending' | 'done' | 'failed';
     reply_to_id: number | null;
     cards: CardData[];
@@ -134,6 +158,7 @@ export type FoodItem = {
     amount: string;
     calories: number;
     protein_g: number;
+    low_confidence: boolean;
 };
 
 export type MealCardData = {
@@ -143,6 +168,8 @@ export type MealCardData = {
     slot: 'breakfast' | 'lunch' | 'dinner' | 'snack';
     time: string;
     items: FoodItem[];
+    photo_url: string | null;
+    low_confidence: boolean;
     undone: boolean;
 };
 
@@ -153,4 +180,22 @@ export type TodayCardData = {
     day: string;
     kcal: Progress | null;
     protein: Progress | null;
+};
+
+export type SuggestedFood = {
+    name: string;
+    amount: string;
+    calories: number;
+    protein_g: number;
+    activity_id: number | null;
+    logged: boolean;
+};
+
+export type SuggestionCardData = {
+    type: 'suggestion';
+    slot: MealCardData['slot'];
+    time: string;
+    title: string;
+    why: string;
+    foods: SuggestedFood[];
 };

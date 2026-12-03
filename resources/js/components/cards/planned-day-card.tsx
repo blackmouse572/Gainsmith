@@ -1,5 +1,6 @@
-import { SetRow, SetRows } from '@/components/plan/set-row';
+import { SetRow, SetRows } from '@/components/cards/set-row';
 import type { PlannedDayCardData } from '@/components/thread/types';
+import { setsLabel } from '@/components/plan/types';
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -18,7 +19,7 @@ export function PlannedDayCard({ card }: { card: PlannedDayCardData }) {
                 </div>
                 <SetRows>
                     {card.planned_day.exercises.map((exercise, index) => (
-                        <SetRow key={index} exercise={exercise} />
+                        <SetRow key={index} exercise={exercise.name} sets={setsLabel(exercise)} status="planned" />
                     ))}
                 </SetRows>
             </div>

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use app::ai::{AiClient, FakeAi, FakeCall, Generated, ToolCall};
 use app::models::{
     AiConnection, BodyStats, Card, DayDraft, ExerciseTarget, Message, PlanDraft, PlanSource, PlannedDay, TrainingPlan,
-    User, WeighIn,
+    User, WeighIn, Workout,
 };
 use laravel::http::client::Attachment;
 use laravel::model::create;
@@ -466,6 +466,103 @@ async fn whats_today_without_a_plan_asks_for_one(app: Application) -> laravel::R
         "{}",
         reply.text
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_workout_card_shows_planned_against_done(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.93)
+            .decides("nothing", 0.9)
+            .decides("workout", 0.93)
+            .decides("nothing", 0.9)
+            .decides("new", 0.95),
+    );
+    let member = onboarded_member().await?;
+    let legs = PlanDraft {
+        name: "Legs".into(),
+        days: vec![DayDraft {
+            weekday: 1,
+            name: "Legs".into(),
+            exercises: vec![
+                ExerciseTarget {
+                    name: "Squat".into(),
+                    sets: 4,
+                    reps: 8,
+                    weight_kg: Some(60.0),
+                },
+                ExerciseTarget {
+                    name: "Leg press".into(),
+                    sets: 3,
+                    reps: 12,
+                    weight_kg: None,
+                },
+            ],
+        }],
+    };
+    TrainingPlan::save_draft(member.id, &legs, PlanSource::Text, None)
+        .await?
+        .confirm()
+        .await?;
+    // Monday 7 December, 18:00 in Ho Chi Minh City.
+    app.travel_to("2026-12-07T11:00:00Z".parse::<Timestamp>()?);
+
+    let reply = send(&app, &member, "squat 60 for 8, 8, 7").await?;
+
+    assert!(
+        reply.text.ends_with("That's 1 of 2 planned for Legs."),
+        "{}",
+        reply.text
+    );
+    let Some(Card::Workout(card)) = reply.cards.first() else {
+        panic!("expected a Workout Card, got {:?}", reply.cards);
+    };
+    let planned = card.planned.as_ref().expect("planned against done");
+    assert_eq!((planned.done, planned.total), (1, 2));
+    assert_eq!(planned.remaining[0].name, "Leg press");
+
+    let workout = Workout::find_or_fail(card.workout_id).await?;
+    let monday = PlannedDay::for_day(member.id, "2026-12-07".parse()?)
+        .await?
+        .expect("Legs");
+    assert_eq!(workout.planned_day_id, Some(monday.id));
+
+    // A second Workout later that Day counts the squats already done.
+    app.travel_to("2026-12-07T12:00:00Z".parse::<Timestamp>()?);
+    let reply = send(&app, &member, "leg press 100 for 12, 12, 12").await?;
+    let Some(Card::Workout(card)) = reply.cards.first() else {
+        panic!("expected a Workout Card, got {:?}", reply.cards);
+    };
+    let planned = card.planned.as_ref().expect("planned against done");
+    assert_eq!((planned.done, planned.total), (2, 2));
+    assert!(planned.remaining.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn context_shows_the_current_training_plan(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new());
+    let member = onboarded_member().await?;
+
+    app.get("/context")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan", Value::Null);
+
+    plan_for(&member, "Push / Pull / Legs", &[(1, "Push"), (3, "Pull")]).await?;
+
+    app.get("/context")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan.name", "Push / Pull / Legs")
+        .has_count("context.training_plan.days", 2)
+        .equals("context.training_plan.days.1.name", "Pull");
 
     Ok(())
 }

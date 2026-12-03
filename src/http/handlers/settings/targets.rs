@@ -3,9 +3,10 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use crate::models::{CheckIn, CheckInKind, Repeats, User};
+use crate::models::{CheckIn, CheckInKind, DailyTarget, Repeats, TargetSource, User};
 
-/// Settings, Targets and check-ins: each Check-in's toggle and time, and the quiet hours they keep to.
+/// Settings, Targets and check-ins: whether the Weekly Review may suggest a Daily Target, each Check-in's toggle
+/// and time, and the quiet hours they keep to.
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Targets and check-ins"));
     CheckIn::add_built_ins(&member).await?;
@@ -21,7 +22,17 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
         quiet_until: member.quiet_until.strftime("%H:%M").to_string(),
     };
 
-    Ok(inertia::render("settings/Targets", props! { check_ins, timing }))
+    let target = DailyTarget::current(member.id).await?.map(|target| Target {
+        calories: target.calories,
+        protein_g: target.protein_g,
+        source: target.source,
+        suggests_targets: member.suggests_targets,
+    });
+
+    Ok(inertia::render(
+        "settings/Targets",
+        props! { check_ins, timing, target },
+    ))
 }
 
 #[derive(Serialize)]
@@ -41,9 +52,17 @@ impl Row {
                 check_in.kind.title().to_owned(),
                 "A short note to weigh in before breakfast.".to_owned(),
             ),
+            CheckInKind::Pace => (
+                check_in.kind.title().to_owned(),
+                "Only when you're behind pace for the day, with snack ideas a tap away.".to_owned(),
+            ),
             CheckInKind::Evening => (
                 check_in.kind.title().to_owned(),
                 "What's left for the day, and anything you ate that you haven't logged.".to_owned(),
+            ),
+            CheckInKind::WeeklyReview => (
+                check_in.kind.title().to_owned(),
+                "Your week in numbers and whether the Daily Target should change.".to_owned(),
             ),
             CheckInKind::Reminder => (
                 check_in.text.clone().unwrap_or_default(),
@@ -68,6 +87,14 @@ impl Row {
             enabled: check_in.enabled,
         })
     }
+}
+
+#[derive(Serialize)]
+struct Target {
+    calories: i64,
+    protein_g: i64,
+    source: TargetSource,
+    suggests_targets: bool,
 }
 
 #[derive(Serialize)]

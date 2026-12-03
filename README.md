@@ -42,6 +42,7 @@ Agent instructions are in `AGENTS.md`, with the Laravel for Rust skills in `.age
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md): the domain language
+- [docs/evaluation.md](docs/evaluation.md): running the labeled message set against real providers (`agent:evaluate`)
 - [brand](brand): logo files, app icons and how to use them
 - [docs/adr](docs/adr): architecture decision records
   - [0001 Bring your own AI key](docs/adr/0001-bring-your-own-ai-key.md)

@@ -2,7 +2,10 @@ import { CloudArrowUpIn, Picture, Sparkles } from '@gravity-ui/icons';
 import NumberFlow from '@number-flow/react';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 
-import { type Body, type DailyTarget, shortDate, targetMeta } from '@/components/context/types';
+import { ListRow } from '@/components/app/list-row';
+import { type Body, type DailyTarget, type Photo, shortDate, targetMeta } from '@/components/context/types';
+import { PlanDays } from '@/components/plan/plan-days';
+import type { PlanOutline } from '@/components/plan/types';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -143,8 +146,48 @@ export function NoMemories() {
 export function NoTrainingPlan() {
     return (
         <EmptyPanel icon={CloudArrowUpIn} title="Add your Training Plan">
-            A photo of your PT's plan or a screenshot works. Send it in the Thread and confirm it there.
+            Paste your PT's plan in the Thread and confirm it there. We'll compare each Workout with it.
         </EmptyPanel>
+    );
+}
+
+/** The current Training Plan: its name and source, then its Planned Days. */
+export function TrainingPlanSection({ plan }: { plan: PlanOutline | null }) {
+    if (!plan) return <NoTrainingPlan />;
+
+    return (
+        <div className="flex flex-col gap-3">
+            <ListRow
+                title={`${plan.name} · ${plan.days.length} ${plan.days.length === 1 ? 'day' : 'days'} a week`}
+                meta={`${plan.source === 'photo' ? "Read from your PT's photo" : 'Read from your text'}. Send a new plan in the Thread to replace it.`}
+            />
+            <PlanDays days={plan.days} />
+        </div>
+    );
+}
+
+/** The latest photos the Member sent in the Thread, plates and PT sheets alike. */
+export function PhotoGrid({ photos }: { photos: Photo[] }) {
+    if (photos.length === 0) return <NoPhotos />;
+
+    return (
+        <ul className="grid grid-cols-3 gap-2">
+            {photos.map((photo) => (
+                <li key={photo.url}>
+                    <a href={photo.url} target="_blank" rel="noreferrer" className="group flex flex-col gap-1">
+                        <img
+                            src={photo.url}
+                            alt={photo.caption || 'A photo you sent'}
+                            loading="lazy"
+                            className="aspect-square w-full rounded-[10px] border object-cover transition-opacity group-hover:opacity-90"
+                        />
+                        <span className="truncate text-xs text-muted-foreground">
+                            {photo.caption || shortDate(photo.sent_at)}
+                        </span>
+                    </a>
+                </li>
+            ))}
+        </ul>
     );
 }
 

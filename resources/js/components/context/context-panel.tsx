@@ -1,4 +1,3 @@
-import { PlanDays } from '@/components/plan/plan-days';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -7,7 +6,7 @@ import {
     ContextSection,
     DailyTargetRows,
     NoMemories,
-    NoTrainingPlan,
+    TrainingPlanSection,
 } from '@/components/context/context-sections';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
 import type { Context } from '@/components/context/types';
@@ -52,7 +51,7 @@ export function ContextPanel({ context }: { context: Context }) {
                 )}
             </ContextSection>
             <ContextSection title="Training Plan">
-                {context.training_plan ? <PlanDays days={context.training_plan.days} /> : <NoTrainingPlan />}
+                <TrainingPlanSection plan={context.training_plan} />
             </ContextSection>
             <Link href="/context" className="self-center py-2 text-sm font-medium">
                 Open Context as a page
