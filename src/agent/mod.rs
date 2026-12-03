@@ -4,6 +4,7 @@
 mod answer;
 mod data;
 pub mod live;
+mod meal;
 mod memory;
 mod weigh_in;
 
@@ -11,6 +12,7 @@ use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Decided, Decision, Generation};
 use crate::models::{AiConnection, Card, Intent, Memory, Message, QuestionCard, QuestionOption, User};
+use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
 pub const CONFIDENT: f64 = 0.75;
@@ -18,8 +20,8 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins so far; \
-logging meals and workouts is coming soon, so never claim you logged them.";
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins and meals; \
+logging workouts is coming soon, so never claim you logged one.";
 
 const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
 and never suggest something they rule out:";
@@ -200,10 +202,20 @@ async fn act(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => Ok(Reply::new("I can log weigh-ins so far. Logging meals is coming soon.")),
+        Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
         Intent::Workout => Ok(Reply::new(
-            "I can log weigh-ins so far. Logging workouts is coming soon.",
+            "I can log weigh-ins and meals so far. Logging workouts is coming soon.",
         )),
+        Intent::Today => {
+            let today = Today::of(member).await?;
+            Ok(Reply::new(format!(
+                "You've had {} kcal and {} g protein today. {}",
+                thousands(today.kcal.eaten),
+                today.protein.eaten,
+                today.summary()
+            ))
+            .card(meal::today_card(&today)))
+        }
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
@@ -256,7 +268,7 @@ fn with_memories(mut system: String, memories: &[Memory]) -> String {
     system
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Ai(AiError),
     App(laravel::Error),
 }
