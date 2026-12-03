@@ -3,7 +3,7 @@ import NumberFlow from '@number-flow/react';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 
 import { ListRow } from '@/components/app/list-row';
-import { type Body, type DailyTarget, shortDate, targetMeta } from '@/components/context/types';
+import { type Body, type DailyTarget, type Photo, shortDate, targetMeta } from '@/components/context/types';
 import { PlanDays } from '@/components/plan/plan-days';
 import type { PlanOutline } from '@/components/plan/types';
 import { formatNumber } from '@/lib/format';
@@ -163,6 +163,31 @@ export function TrainingPlanSection({ plan }: { plan: PlanOutline | null }) {
             />
             <PlanDays days={plan.days} />
         </div>
+    );
+}
+
+/** The latest photos the Member sent in the Thread, plates and PT sheets alike. */
+export function PhotoGrid({ photos }: { photos: Photo[] }) {
+    if (photos.length === 0) return <NoPhotos />;
+
+    return (
+        <ul className="grid grid-cols-3 gap-2">
+            {photos.map((photo) => (
+                <li key={photo.url}>
+                    <a href={photo.url} target="_blank" rel="noreferrer" className="group flex flex-col gap-1">
+                        <img
+                            src={photo.url}
+                            alt={photo.caption || 'A photo you sent'}
+                            loading="lazy"
+                            className="aspect-square w-full rounded-[10px] border object-cover transition-opacity group-hover:opacity-90"
+                        />
+                        <span className="truncate text-xs text-muted-foreground">
+                            {photo.caption || shortDate(photo.sent_at)}
+                        </span>
+                    </a>
+                </li>
+            ))}
+        </ul>
     );
 }
 
