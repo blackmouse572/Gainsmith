@@ -19,7 +19,7 @@ pub use ai_connection::{AiConnection, AiConnectionFactory, ConnectionSummary, la
 pub use ai_usage::{AiUsage, MonthOfUsage, Purpose, UsageLine};
 pub use body_stats::{BodyStats, BodyStatsFactory, Sex};
 pub use check_in::{CheckIn, CheckInKind, Repeats};
-pub use daily_target::{DailyTarget, Estimate, TargetSource};
+pub use daily_target::{DailyTarget, Estimate, ShownTarget, TargetSource};
 pub use exercise::{Exercise, ExerciseAlias};
 pub use meal::{FoodItem, Meal, Slot};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};

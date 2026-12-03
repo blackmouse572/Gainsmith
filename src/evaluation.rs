@@ -52,13 +52,14 @@ pub enum Kind {
     TrainingPlan,
     PlannedDay,
     Suggestion,
+    DailyTarget,
     Memory,
     CheckInAnswer,
     Unclear,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::WeighIn,
         Kind::Meal,
         Kind::Workout,
@@ -70,6 +71,7 @@ impl Kind {
         Kind::TrainingPlan,
         Kind::PlannedDay,
         Kind::Suggestion,
+        Kind::DailyTarget,
         Kind::Memory,
         Kind::CheckInAnswer,
         Kind::Unclear,

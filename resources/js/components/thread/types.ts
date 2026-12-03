@@ -44,7 +44,7 @@ export type FixAiKeyCardData = {
 export type CheckInCardData = {
     type: 'check_in';
     check_in_id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace';
+    kind: 'weigh_in' | 'lunch' | 'evening' | 'reminder' | 'pace';
     kicker: string;
     superseded: boolean;
 };

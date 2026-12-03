@@ -2,6 +2,8 @@ import { TrashBin } from '@gravity-ui/icons';
 import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { DailyTargetEditor } from '@/components/context/daily-target-editor';
+import type { DailyTarget } from '@/components/context/types';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
@@ -9,7 +11,7 @@ import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
 
 type CheckInRow = {
     id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace' | 'weekly_review';
+    kind: 'weigh_in' | 'lunch' | 'evening' | 'reminder' | 'pace' | 'weekly_review';
     title: string;
     description: string;
     time: string;
@@ -17,15 +19,6 @@ type CheckInRow = {
 };
 
 type Timing = { time_zone: string; quiet_from: string; quiet_until: string };
-
-type Target = {
-    calories: number;
-    protein_g: number;
-    source: 'calculated' | 'adjusted' | 'pt';
-    suggests_targets: boolean;
-};
-
-const sources = { calculated: 'Calculated from your body stats', adjusted: 'Adjusted by you', pt: 'Set by your PT' };
 
 const halfHours = Array.from({ length: 48 }, (_, index) => {
     const hours = String(Math.floor(index / 2)).padStart(2, '0');
@@ -43,10 +36,12 @@ export default function Targets({
     check_ins,
     timing,
     target,
+    suggests_targets,
 }: {
     check_ins: CheckInRow[];
     timing: Timing;
-    target: Target | null;
+    target: DailyTarget | null;
+    suggests_targets: boolean;
 }) {
     const change = (row: CheckInRow, next: Partial<Pick<CheckInRow, 'enabled' | 'time'>>) => {
         const { enabled, time } = { ...row, ...next };
@@ -66,17 +61,17 @@ export default function Targets({
                     description="What Today, Progress and every Suggestion Card measure against."
                 >
                     <Rows>
-                        <Row title="Current target" description={sources[target.source]}>
-                            <span className="text-sm tabular-nums">
-                                {target.calories.toLocaleString('en')} kcal · {target.protein_g} g protein
-                            </span>
-                        </Row>
+                        <DailyTargetEditor
+                            key={`${target.calories}-${target.protein_g}-${target.source}`}
+                            target={target}
+                            className="px-4 py-4"
+                        />
                         <Row
                             title="Suggest a new target each Sunday"
                             description="The Weekly Review proposes one. You always choose whether to apply it."
                         >
                             <Switch
-                                checked={target.suggests_targets}
+                                checked={suggests_targets}
                                 onCheckedChange={(enabled) =>
                                     router.put('/settings/target-suggestions', { enabled }, save)
                                 }

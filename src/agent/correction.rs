@@ -105,7 +105,7 @@ pub async fn correct(
 }
 
 /// The gate: a second decision on whether the Member asked for this removal, before anything is deleted.
-async fn asked_for(
+pub(super) async fn asked_for(
     ai: &dyn AiClient,
     connection: &AiConnection,
     subject: &Message,

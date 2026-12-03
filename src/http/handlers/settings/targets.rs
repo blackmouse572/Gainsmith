@@ -3,9 +3,9 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use crate::models::{CheckIn, CheckInKind, DailyTarget, Repeats, TargetSource, User};
+use crate::models::{CheckIn, CheckInKind, Repeats, ShownTarget, User};
 
-/// Settings, Targets and check-ins: whether the Weekly Review may suggest a Daily Target, each Check-in's toggle
+/// Settings, Targets and check-ins: the Daily Target and whether the Weekly Review may suggest a new one, each Check-in's toggle
 /// and time, and the quiet hours they keep to.
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Targets and check-ins"));
@@ -22,16 +22,12 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
         quiet_until: member.quiet_until.strftime("%H:%M").to_string(),
     };
 
-    let target = DailyTarget::current(member.id).await?.map(|target| Target {
-        calories: target.calories,
-        protein_g: target.protein_g,
-        source: target.source,
-        suggests_targets: member.suggests_targets,
-    });
+    let target = ShownTarget::of(member.id).await?;
+    let suggests_targets = member.suggests_targets;
 
     Ok(inertia::render(
         "settings/Targets",
-        props! { check_ins, timing, target },
+        props! { check_ins, timing, target, suggests_targets },
     ))
 }
 
@@ -51,6 +47,10 @@ impl Row {
             CheckInKind::WeighIn => (
                 check_in.kind.title().to_owned(),
                 "A short note to weigh in before breakfast.".to_owned(),
+            ),
+            CheckInKind::Lunch => (
+                check_in.kind.title().to_owned(),
+                "If no lunch is logged by then, it asks what you ate.".to_owned(),
             ),
             CheckInKind::Pace => (
                 check_in.kind.title().to_owned(),
@@ -87,14 +87,6 @@ impl Row {
             enabled: check_in.enabled,
         })
     }
-}
-
-#[derive(Serialize)]
-struct Target {
-    calories: i64,
-    protein_g: i64,
-    source: TargetSource,
-    suggests_targets: bool,
 }
 
 #[derive(Serialize)]

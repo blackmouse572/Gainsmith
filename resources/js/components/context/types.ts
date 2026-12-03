@@ -10,11 +10,16 @@ export interface Memory {
     updated_at: string;
 }
 
+/** The current Daily Target, from `ShownTarget`. */
 export interface DailyTarget {
     calories: number;
     protein_g: number;
     source: 'calculated' | 'adjusted' | 'pt';
     created_at: string;
+    from_weekly_review: boolean;
+    /** The Activity item that made this the target, while Undo can take it back. */
+    undo_activity_id: number | null;
+    weight_kg: number | null;
 }
 
 export interface Body {
@@ -52,7 +57,7 @@ const memorySources: Record<MemorySource, string> = {
 
 const targetSources: Record<DailyTarget['source'], string> = {
     calculated: 'Calculated in Onboarding',
-    adjusted: 'Adjusted by you',
+    adjusted: 'Changed by you',
     pt: "Your PT's numbers",
 };
 
@@ -61,7 +66,9 @@ export function memoryMeta(memory: Memory) {
 }
 
 export function targetMeta(target: DailyTarget) {
-    return `${targetSources[target.source]} · ${shortDate(target.created_at)}`;
+    const source = target.from_weekly_review ? 'Changed at the Weekly Review' : targetSources[target.source];
+
+    return `${source} · ${shortDate(target.created_at)}`;
 }
 
 /** "today", or "3 Dec". */

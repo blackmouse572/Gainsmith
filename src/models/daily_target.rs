@@ -1,9 +1,10 @@
-use laravel::model::model;
+use laravel::model::{create, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{BodyStats, Sex};
+use crate::models::{Action, Activity, BodyStats, Sex, Subject, WeeklyReview, WeighIn};
+use crate::today::thousands;
 
 /// Where a Daily Target came from. A PT's numbers take precedence over the others.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -27,19 +28,139 @@ pub struct DailyTarget {
 }
 
 impl DailyTarget {
-    /// The PT's latest numbers if there are any, otherwise the latest target.
+    /// The newest target: the Member's or their PT's numbers, whichever they set last. Onboarding and the Weekly
+    /// Review never replace the PT's numbers on their own.
     pub async fn current(member_id: i64) -> laravel::Result<Option<Self>> {
-        let newest_first = || {
-            Self::query()
-                .filter(Self::user_id.eq(member_id))
-                .order_by(Self::id.desc())
-        };
+        Self::query()
+            .filter(Self::user_id.eq(member_id))
+            .order_by(Self::id.desc())
+            .first()
+            .await
+    }
 
-        if let Some(pt) = newest_first().filter(Self::source.eq(TargetSource::Pt)).first().await? {
-            return Ok(Some(pt));
+    /// The Member's edit, from Settings, the Context page or the Thread (`message_id`). It adds a new target
+    /// rather than changing the old one, so Undo brings the old one back and earlier Days keep the target they had.
+    /// `source` is `Pt` for the PT's numbers and `Adjusted` for the Member's own. Nothing is recorded when nothing
+    /// changed.
+    pub async fn edit(
+        member_id: i64,
+        message_id: Option<i64>,
+        calories: i64,
+        protein_g: i64,
+        source: TargetSource,
+    ) -> laravel::Result<Option<Activity>> {
+        let current = Self::current(member_id).await?;
+        let unchanged = current.as_ref().is_some_and(|current| {
+            (current.calories, current.protein_g) == (calories, protein_g)
+                && (current.source == source
+                    || (source == TargetSource::Adjusted && current.source != TargetSource::Pt))
+        });
+        if unchanged {
+            return Ok(None);
         }
 
-        newest_first().first().await
+        let summary = edit_summary(current.as_ref(), calories, protein_g, source);
+        laravel::db::transaction(async |_tx| {
+            let target = create!(DailyTarget {
+                user_id: member_id,
+                calories,
+                protein_g,
+                source,
+            })
+            .await?;
+            create!(Activity {
+                user_id: member_id,
+                message_id,
+                subject_type: Subject::DailyTarget,
+                subject_id: target.id,
+                action: Action::Changed,
+                summary,
+                undone_at: None::<Timestamp>,
+            })
+            .await
+            .map(Some)
+        })
+        .await
+    }
+
+    /// The change that made this the Daily Target, while Undo can still take it back.
+    pub async fn undoable_change(&self) -> laravel::Result<Option<Activity>> {
+        Activity::query()
+            .filter(Activity::user_id.eq(self.user_id))
+            .filter(Activity::subject_type.eq(Subject::DailyTarget))
+            .filter(Activity::subject_id.eq(self.id))
+            .filter(Activity::undone_at.is_null())
+            .first()
+            .await
+    }
+}
+
+/// "Daily Target 2,800 → 3,000 kcal, 110 → 130 g protein", naming only what changed.
+fn edit_summary(before: Option<&DailyTarget>, calories: i64, protein_g: i64, source: TargetSource) -> String {
+    let Some(before) = before else {
+        return format!(
+            "Daily Target set to {} kcal, {protein_g} g protein",
+            thousands(calories)
+        );
+    };
+
+    let mut changes = Vec::new();
+    if before.calories != calories {
+        changes.push(format!("{} → {} kcal", thousands(before.calories), thousands(calories)));
+    }
+    if before.protein_g != protein_g {
+        changes.push(format!("{} → {protein_g} g protein", before.protein_g));
+    }
+    let note = match (before.source == TargetSource::Pt, source == TargetSource::Pt) {
+        (false, true) => Some("your PT's numbers"),
+        (true, false) => Some("your own numbers"),
+        _ => None,
+    };
+    match (changes.is_empty(), note) {
+        (true, Some(note)) => format!("Daily Target marked as {note}"),
+        (false, Some(note)) => format!("Daily Target {}, {note}", changes.join(", ")),
+        _ => format!("Daily Target {}", changes.join(", ")),
+    }
+}
+
+/// The current Daily Target as Settings and the Context page show it, with where it came from and the change
+/// Undo would take back.
+#[derive(Clone, Debug, Serialize)]
+pub struct ShownTarget {
+    pub calories: i64,
+    pub protein_g: i64,
+    pub source: TargetSource,
+    pub created_at: Timestamp,
+    pub from_weekly_review: bool,
+    pub undo_activity_id: Option<i64>,
+    /// The latest Weigh-in, so protein reads as grams per kg.
+    pub weight_kg: Option<f64>,
+}
+
+impl ShownTarget {
+    pub async fn of(member_id: i64) -> laravel::Result<Option<Self>> {
+        let Some(target) = DailyTarget::current(member_id).await? else {
+            return Ok(None);
+        };
+        let change = target.undoable_change().await?;
+
+        Ok(Some(Self {
+            calories: target.calories,
+            protein_g: target.protein_g,
+            source: target.source,
+            created_at: target.created_at,
+            from_weekly_review: match &change {
+                Some(change) => {
+                    WeeklyReview::query()
+                        .filter(WeeklyReview::activity_id.eq(change.id))
+                        .exists()
+                        .await?
+                }
+                None => false,
+            },
+            undo_activity_id: change.map(|change| change.id),
+            weight_kg: WeighIn::latest_of(member_id).await?.map(|weigh_in| weigh_in.weight_kg),
+        }))
     }
 }
 

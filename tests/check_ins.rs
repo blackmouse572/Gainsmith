@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, Generated, ToolCall};
 use app::check_ins::post_due;
-use app::models::{Author, Card, CheckIn, CheckInKind, Message, Repeats, User};
+use app::models::{Author, Card, CheckIn, CheckInKind, Meal, Message, Repeats, Slot, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, civil};
@@ -426,16 +426,18 @@ async fn settings_list_check_ins_and_quiet_hours(app: Application) -> laravel::R
         .assert_ok()
         .assert_inertia()
         .component("settings/Targets")
-        .has_count("check_ins", 4)
+        .has_count("check_ins", 5)
         .equals("check_ins.0.title", "Weigh-in reminder")
         .equals("check_ins.0.time", "07:00")
         .equals("check_ins.0.enabled", true)
-        .equals("check_ins.1.title", "Afternoon check")
-        .equals("check_ins.1.time", "15:00")
-        .equals("check_ins.2.title", "Weekly Review")
-        .equals("check_ins.2.time", "20:00")
-        .equals("check_ins.3.title", "Evening check-in")
-        .equals("check_ins.3.time", "21:30")
+        .equals("check_ins.1.title", "Lunch nudge")
+        .equals("check_ins.1.time", "13:30")
+        .equals("check_ins.2.title", "Afternoon check")
+        .equals("check_ins.2.time", "15:00")
+        .equals("check_ins.3.title", "Weekly Review")
+        .equals("check_ins.3.time", "20:00")
+        .equals("check_ins.4.title", "Evening check-in")
+        .equals("check_ins.4.time", "21:30")
         .equals("timing.quiet_from", "22:00")
         .equals("timing.quiet_until", "07:00")
         .equals("timing.time_zone", "Asia/Ho_Chi_Minh");
@@ -483,6 +485,32 @@ async fn another_members_check_ins_are_out_of_reach(app: Application) -> laravel
         .acting_as(&other)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_lunch_nudge_asks_only_when_no_lunch_is_logged(app: Application) -> laravel::Result<()> {
+    let hungry = onboarded_member().await?;
+    let fed = onboarded_member().await?;
+    at(&app, local(5, 5, 0)).await?;
+    create!(Meal {
+        user_id: fed.id,
+        message_id: None::<i64>,
+        slot: Slot::Lunch,
+        eaten_at: local(5, 12, 15),
+        day: civil::date(2027, 1, 5),
+    })
+    .await?;
+
+    at(&app, local(5, 13, 30)).await?;
+
+    let posted = check_in_messages(&hungry).await?;
+    assert_eq!(posted.len(), 1);
+    assert_eq!(kicker(&posted[0]), "Lunch nudge · 13:30");
+    assert!(posted[0].text.contains("What did you eat?"), "{}", posted[0].text);
+    assert!(check_in_messages(&fed).await?.is_empty());
+    assert_eq!(built_in(&fed, CheckInKind::Lunch).await?.due_at, local(6, 13, 30));
 
     Ok(())
 }

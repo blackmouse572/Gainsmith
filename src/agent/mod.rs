@@ -4,6 +4,7 @@
 mod answer;
 mod check_in;
 mod correction;
+mod daily_target;
 mod data;
 pub mod live;
 pub mod meal;
@@ -379,6 +380,7 @@ async fn act(
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
         Intent::Suggestion => suggestion::suggest(ai, connection, member, replying_to).await,
+        Intent::DailyTarget => daily_target::change(ai, connection, member, subject).await,
         Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }

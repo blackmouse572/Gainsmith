@@ -9,6 +9,7 @@ import {
     PhotoGrid,
     TrainingPlanSection,
 } from '@/components/context/context-sections';
+import { DailyTargetEditor } from '@/components/context/daily-target-editor';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
 import type { Context as ContextData } from '@/components/context/types';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import { AppLayout } from '@/layouts/app-layout';
 /** Everything the agent uses about the Member. Full page here; the Thread shows it in the WorkPanel on wide screens. */
 export default function Context({ context }: { context: ContextData }) {
     const [editing, setEditing] = useState<Editing>(null);
+    const [editingTarget, setEditingTarget] = useState(false);
     const hasMemories = context.memories.length > 0 || editing === 'new';
 
     return (
@@ -59,7 +61,18 @@ export default function Context({ context }: { context: ContextData }) {
                     <div className="order-first flex flex-col gap-8 lg:order-none">
                         {context.daily_target && (
                             <ContextSection title="Daily Target">
-                                <DailyTargetRows target={context.daily_target} />
+                                {editingTarget ? (
+                                    <DailyTargetEditor
+                                        target={context.daily_target}
+                                        onDone={() => setEditingTarget(false)}
+                                        className="rounded-xl border bg-card p-3.5"
+                                    />
+                                ) : (
+                                    <DailyTargetRows
+                                        target={context.daily_target}
+                                        onEdit={() => setEditingTarget(true)}
+                                    />
+                                )}
                             </ContextSection>
                         )}
                         {context.body && (

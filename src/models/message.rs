@@ -84,10 +84,11 @@ pub enum Intent {
     TrainingPlan,
     PlannedDay,
     Suggestion,
+    DailyTarget,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 11] = [
+    pub const ALL: [Intent; 12] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
@@ -99,6 +100,7 @@ impl Intent {
         Intent::TrainingPlan,
         Intent::PlannedDay,
         Intent::Suggestion,
+        Intent::DailyTarget,
     ];
 
     pub fn key(self) -> &'static str {
@@ -114,6 +116,7 @@ impl Intent {
             Intent::TrainingPlan => "training_plan",
             Intent::PlannedDay => "planned_day",
             Intent::Suggestion => "suggestion",
+            Intent::DailyTarget => "daily_target",
         }
     }
 
@@ -140,6 +143,10 @@ impl Intent {
             }
             Intent::PlannedDay => "The Member asks what is planned for today or another day of their Training Plan.",
             Intent::Suggestion => "The Member asks what to eat or drink next, or for meal or snack ideas.",
+            Intent::DailyTarget => {
+                "The Member asks to change their Daily Target (calories or protein a day), or shares new numbers \
+                 from their PT."
+            }
         }
     }
 
@@ -157,6 +164,7 @@ impl Intent {
             Intent::TrainingPlan => "A new plan",
             Intent::PlannedDay => "Today's plan",
             Intent::Suggestion => "What to eat",
+            Intent::DailyTarget => "My target",
         }
     }
 }
