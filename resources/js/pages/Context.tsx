@@ -6,7 +6,7 @@ import {
     ContextSection,
     DailyTargetRows,
     NoMemories,
-    NoPhotos,
+    PhotoGrid,
     TrainingPlanSection,
 } from '@/components/context/context-sections';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
@@ -68,7 +68,7 @@ export default function Context({ context }: { context: ContextData }) {
                             </ContextSection>
                         )}
                         <ContextSection title="Photos you sent">
-                            <NoPhotos />
+                            <PhotoGrid photos={context.photos} />
                         </ContextSection>
                     </div>
                 </div>

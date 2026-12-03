@@ -14,6 +14,8 @@ pub struct Message {
     pub user_id: i64,
     pub author: Author,
     pub text: String,
+    /// A photo sent with the message, on the private disk. Cleared when the Meal read from it is undone.
+    pub photo_path: Option<String>,
     pub status: Status,
     pub reply_to_id: Option<i64>,
     pub intent: Option<Intent>,
@@ -81,10 +83,11 @@ pub enum Intent {
     SmallTalk,
     TrainingPlan,
     PlannedDay,
+    Suggestion,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 10] = [
+    pub const ALL: [Intent; 11] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
@@ -95,6 +98,7 @@ impl Intent {
         Intent::SmallTalk,
         Intent::TrainingPlan,
         Intent::PlannedDay,
+        Intent::Suggestion,
     ];
 
     pub fn key(self) -> &'static str {
@@ -109,6 +113,7 @@ impl Intent {
             Intent::SmallTalk => "small_talk",
             Intent::TrainingPlan => "training_plan",
             Intent::PlannedDay => "planned_day",
+            Intent::Suggestion => "suggestion",
         }
     }
 
@@ -134,6 +139,7 @@ impl Intent {
                 "The Member shares a new Training Plan from their PT, or asks to replace or change their plan."
             }
             Intent::PlannedDay => "The Member asks what is planned for today or another day of their Training Plan.",
+            Intent::Suggestion => "The Member asks what to eat or drink next, or for meal or snack ideas.",
         }
     }
 
@@ -150,6 +156,7 @@ impl Intent {
             Intent::SmallTalk => "Just chatting",
             Intent::TrainingPlan => "A new plan",
             Intent::PlannedDay => "Today's plan",
+            Intent::Suggestion => "What to eat",
         }
     }
 }
@@ -169,6 +176,8 @@ pub enum Card {
     CheckIn(CheckInCard),
     Confirm(ConfirmCard),
     FixAiKey(FixAiKeyCard),
+    Suggestion(SuggestionCard),
+    FollowUp(FollowUpCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -192,6 +201,8 @@ impl<'de> Deserialize<'de> for Card {
             "check_in" => serde_json::from_value(value).map(Card::CheckIn),
             "confirm" => serde_json::from_value(value).map(Card::Confirm),
             "fix_ai_key" => serde_json::from_value(value).map(Card::FixAiKey),
+            "suggestion" => serde_json::from_value(value).map(Card::Suggestion),
+            "follow_up" => serde_json::from_value(value).map(Card::FollowUp),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -226,7 +237,9 @@ impl Card {
             | Card::PlannedDay(_)
             | Card::CheckIn(_)
             | Card::Confirm(_)
-            | Card::FixAiKey(_) => None,
+            | Card::FixAiKey(_)
+            | Card::Suggestion(_)
+            | Card::FollowUp(_) => None,
         }
     }
 
@@ -242,7 +255,9 @@ impl Card {
             | Card::PlannedDay(_)
             | Card::CheckIn(_)
             | Card::Confirm(_)
-            | Card::FixAiKey(_) => {}
+            | Card::FixAiKey(_)
+            | Card::Suggestion(_)
+            | Card::FollowUp(_) => {}
         }
     }
 }
@@ -282,6 +297,12 @@ pub struct MealCard {
     /// "12:41" in the Member's time zone.
     pub time: String,
     pub items: Vec<FoodItemView>,
+    /// The plate photo the Meal was read from, served only to its Member.
+    #[serde(default)]
+    pub photo_url: Option<String>,
+    /// Some Food Item is still a best guess. Read from the Food Items each time the Thread loads.
+    #[serde(default)]
+    pub low_confidence: bool,
     #[serde(default)]
     pub undone: bool,
 }
@@ -308,6 +329,8 @@ pub struct FoodItemView {
     pub amount: String,
     pub calories: i64,
     pub protein_g: f64,
+    #[serde(default)]
+    pub low_confidence: bool,
 }
 
 impl From<&FoodItem> for FoodItemView {
@@ -318,6 +341,7 @@ impl From<&FoodItem> for FoodItemView {
             amount: item.amount.clone(),
             calories: item.calories,
             protein_g: item.protein_g,
+            low_confidence: item.low_confidence,
         }
     }
 }
@@ -426,4 +450,43 @@ pub struct FixAiKeyCard {
     /// The key works again and the message has been sent back to the agent.
     #[serde(default)]
     pub fixed: bool,
+}
+
+/// What to eat next to close the Day's gap, each food loggable as a Meal with one tap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SuggestionCard {
+    pub slot: Slot,
+    /// "15:04" in the Member's time zone.
+    pub time: String,
+    /// The gap the foods close, like "400 kcal behind pace".
+    pub title: String,
+    /// Why these foods: the Memories and budget they respect.
+    pub why: String,
+    pub foods: Vec<SuggestedFood>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SuggestedFood {
+    pub name: String,
+    pub amount: String,
+    pub calories: i64,
+    pub protein_g: f64,
+    /// The Activity item of the Meal that Log it recorded.
+    #[serde(default)]
+    pub activity_id: Option<i64>,
+    /// Read from the Activity item each time the Thread loads, so an undone Meal can be logged again.
+    #[serde(default)]
+    pub logged: bool,
+}
+
+/// The one short question asked about a low-confidence Meal. The Member's next message closes it, answered or not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FollowUpCard {
+    pub meal_id: i64,
+    pub question: String,
+    /// Up to four quick answers; the Member may type instead.
+    pub options: Vec<String>,
+    /// Read from the Meal each time the Thread loads.
+    #[serde(default)]
+    pub closed: bool,
 }

@@ -7,6 +7,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::session;
 use crate::models::User;
+use crate::photos;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -21,7 +22,7 @@ pub async fn show() -> Page {
     inertia::render("settings/Account", props! {})
 }
 
-/// Deleting the Member cascades to every row they own; their sessions go too.
+/// Deleting the Member cascades to every row they own; their sessions and photos go too.
 pub async fn destroy(
     Authenticated(member): Authenticated<User>,
     auth: Auth<User>,
@@ -35,6 +36,7 @@ pub async fn destroy(
         .filter(col("user_id").eq(member.id))
         .delete()
         .await?;
+    photos::forget_all(member.id).await?;
     member.delete().await?;
 
     Ok(redirect!(session::create))

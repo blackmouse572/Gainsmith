@@ -41,6 +41,10 @@ impl Row {
                 check_in.kind.title().to_owned(),
                 "A short note to weigh in before breakfast.".to_owned(),
             ),
+            CheckInKind::Pace => (
+                check_in.kind.title().to_owned(),
+                "Only when you're behind pace for the day, with snack ideas a tap away.".to_owned(),
+            ),
             CheckInKind::Evening => (
                 check_in.kind.title().to_owned(),
                 "What's left for the day, and anything you ate that you haven't logged.".to_owned(),

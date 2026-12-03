@@ -1,17 +1,20 @@
 import { CircleQuestion } from '@gravity-ui/icons';
 
 import { Button } from '@/components/ui/button';
-import type { QuestionCardData } from '@/components/thread/types';
 
-/** The one-short-question fallback: up to four quick answers in one button group, or the Member just types. */
+/** The one-short-question prompt: up to four quick answers in one button group, or the Member just types. */
 export function QuestionPrompt({
-    card,
+    question,
+    hint,
+    options,
     answerable,
     onAnswer,
 }: {
-    card: QuestionCardData;
+    question: string;
+    hint: string;
+    options: string[];
     answerable: boolean;
-    onAnswer: (option: QuestionCardData['options'][number]) => void;
+    onAnswer: (index: number) => void;
 }) {
     return (
         <div className="flex max-w-[85%] flex-col gap-2.5 motion-safe:animate-rise">
@@ -19,30 +22,32 @@ export function QuestionPrompt({
                 <CircleQuestion className="size-3.5" />
                 One question
             </span>
-            <p className="text-base">{card.question}</p>
-            <div className="flex w-fit" role="group" aria-label={card.question}>
-                {card.options.map((option, index) => (
-                    <Button
-                        key={option.intent}
-                        variant="outline"
-                        size="sm"
-                        disabled={!answerable}
-                        onClick={() => onAnswer(option)}
-                        className={
-                            card.options.length === 1
-                                ? undefined
-                                : index === 0
-                                  ? 'rounded-r-none'
-                                  : index === card.options.length - 1
-                                    ? '-ml-px rounded-l-none'
-                                    : '-ml-px rounded-none'
-                        }
-                    >
-                        {option.label}
-                    </Button>
-                ))}
-            </div>
-            <p className="text-xs text-muted-foreground">{card.hint}</p>
+            <p className="text-base">{question}</p>
+            {options.length > 0 && (
+                <div className="flex w-fit flex-wrap" role="group" aria-label={question}>
+                    {options.map((option, index) => (
+                        <Button
+                            key={option}
+                            variant="outline"
+                            size="sm"
+                            disabled={!answerable}
+                            onClick={() => onAnswer(index)}
+                            className={
+                                options.length === 1
+                                    ? undefined
+                                    : index === 0
+                                      ? 'rounded-r-none'
+                                      : index === options.length - 1
+                                        ? '-ml-px rounded-l-none'
+                                        : '-ml-px rounded-none'
+                            }
+                        >
+                            {option}
+                        </Button>
+                    ))}
+                </div>
+            )}
+            <p className="text-xs text-muted-foreground">{hint}</p>
         </div>
     );
 }
