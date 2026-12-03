@@ -170,7 +170,8 @@ async fn a_rejected_open_router_key_changes_nothing(app: Application) -> laravel
 
     add_jev_key(&app, &member, JEV_KEY)
         .await
-        .assert_redirect_back_with_errors(&["jev_key"]);
+        .assert_redirect_back_with_errors(&["jev_key"])
+        .assert_session_missing_input("jev_key");
 
     let connection = AiConnection::of(member.id).await?.unwrap();
     assert!(connection.jev_key.is_none());
