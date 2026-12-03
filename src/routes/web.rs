@@ -2,11 +2,13 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
+use crate::http::handlers::activity::undo;
 use crate::http::handlers::ai_connection::{check, key, models};
 use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
 };
 use crate::http::handlers::settings::ai_providers;
+use crate::http::handlers::thread::messages;
 use crate::http::handlers::{
     activity, context, memories, onboarding, progress, registration, session, settings, thread,
 };
@@ -43,6 +45,8 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(ensure_onboarded).group(|route| {
             route.get("/", thread::show);
+            route.post("/thread/messages", messages::store);
+            route.post("/activity/{activity}/undo", undo::store);
             route.get("/progress", progress::show);
             route.get("/context", context::show);
             route.post("/memories", memories::store);
