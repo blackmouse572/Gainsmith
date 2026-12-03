@@ -57,7 +57,7 @@ export default function ConnectAi({ progress, ai }: Props) {
                 <OnboardingActions>
                     {connection.decision_model && connection.main_model ? (
                         <Link
-                            href="/onboarding"
+                            href="/onboarding/training-plan"
                             className={buttonVariants({ size: 'lg' })}
                             data-slot="button"
                             data-variant="default"

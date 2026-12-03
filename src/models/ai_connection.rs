@@ -5,7 +5,10 @@ use serde::Serialize;
 
 use crate::ai::{Credentials, Provider};
 
-/// A Member's own AI key and the two models it runs (ADR 0001). The key never leaves the server.
+/// A Member's own AI key and the two models it runs (ADR 0001). Keys never leave the server.
+///
+/// A DeepSeek Member may add an OpenRouter key used only for Jev decisions (ADR 0002); without one, the
+/// main model decides too.
 #[model(table = "ai_connections")]
 pub struct AiConnection {
     pub id: i64,
@@ -17,6 +20,9 @@ pub struct AiConnection {
     pub decision_model: Option<String>,
     pub main_model: Option<String>,
     pub checked_at: Option<Timestamp>,
+    #[serde(skip)]
+    pub jev_key: Option<Encrypted<String>>,
+    pub jev_key_last4: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -28,6 +34,19 @@ impl AiConnection {
 
     pub fn credentials(&self) -> Credentials {
         Credentials::new(self.provider, self.api_key.as_str())
+    }
+
+    /// The key the decision model runs on: the extra OpenRouter key when Jev decides for a DeepSeek Member.
+    pub fn decision_credentials(&self) -> Credentials {
+        match &self.jev_key {
+            Some(key) if self.provider == Provider::DeepSeek => Credentials::new(Provider::OpenRouter, key.as_str()),
+            _ => self.credentials(),
+        }
+    }
+
+    /// A DeepSeek Member with an extra OpenRouter key, so Jev makes the decisions.
+    pub fn has_jev_key(&self) -> bool {
+        self.provider == Provider::DeepSeek && self.jev_key.is_some()
     }
 
     /// Both models picked, so the agent can run.
@@ -43,6 +62,7 @@ impl AiConnection {
             decision_model: self.decision_model.clone(),
             main_model: self.main_model.clone(),
             checked_at: self.checked_at,
+            jev_key_last4: self.jev_key_last4.clone(),
         }
     }
 }
@@ -54,6 +74,7 @@ pub struct ConnectionSummary {
     pub decision_model: Option<String>,
     pub main_model: Option<String>,
     pub checked_at: Option<Timestamp>,
+    pub jev_key_last4: Option<String>,
 }
 
 /// The last four characters, the only part of a key the app ever shows.

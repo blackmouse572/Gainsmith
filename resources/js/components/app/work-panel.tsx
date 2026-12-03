@@ -6,7 +6,7 @@ export function WorkPanel({ title, onClose, children }: { title: string; onClose
     return (
         <section
             aria-label={title}
-            className="flex min-h-0 w-[380px] shrink-0 flex-col rounded-xl border bg-background"
+            className="flex min-h-0 w-[380px] shrink-0 flex-col rounded-xl border bg-card dark:bg-[color-mix(in_srgb,var(--color-card)_70%,var(--color-background))]"
         >
             <header className="flex h-12 items-center gap-1 border-b px-4">
                 <h2 className="flex-1 text-sm font-semibold">{title}</h2>

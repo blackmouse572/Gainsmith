@@ -14,11 +14,25 @@ use super::{
 /// What the app asked the fake, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FakeCall {
-    Check { key: String },
-    Catalogue { key: String },
-    Decide { model: String, question: String },
-    Generate { model: String },
-    Stream { model: String },
+    Check {
+        key: String,
+    },
+    Catalogue {
+        key: String,
+    },
+    Decide {
+        key: String,
+        model: String,
+        question: String,
+    },
+    /// `images` counts the photos sent with the messages.
+    Generate {
+        model: String,
+        images: usize,
+    },
+    Stream {
+        model: String,
+    },
 }
 
 #[derive(Default)]
@@ -27,6 +41,7 @@ pub struct FakeAi {
     decisions: Mutex<VecDeque<Option<Decided>>>,
     replies: Mutex<VecDeque<Generated>>,
     calls: Mutex<Vec<FakeCall>>,
+    generations: Mutex<Vec<Generation>>,
 }
 
 impl FakeAi {
@@ -64,6 +79,11 @@ impl FakeAi {
 
     pub fn calls(&self) -> Vec<FakeCall> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Every generation the app asked for, in order, with the messages and tools it sent.
+    pub fn generations(&self) -> Vec<Generation> {
+        self.generations.lock().unwrap().clone()
     }
 
     fn record(&self, call: FakeCall) {
@@ -133,6 +153,7 @@ impl AiClient for FakeAi {
         decision: &Decision,
     ) -> Result<Option<Decided>, AiError> {
         self.record(FakeCall::Decide {
+            key: credentials.key.clone(),
             model: model.to_owned(),
             question: decision.question.clone(),
         });
@@ -159,11 +180,13 @@ impl AiClient for FakeAi {
         &self,
         credentials: &Credentials,
         model: &str,
-        _generation: &Generation,
+        generation: &Generation,
     ) -> Result<Generated, AiError> {
         self.record(FakeCall::Generate {
             model: model.to_owned(),
+            images: generation.messages.iter().map(|message| message.images.len()).sum(),
         });
+        self.generations.lock().unwrap().push(generation.clone());
         self.rejects(credentials)?;
 
         Ok(self.replies.lock().unwrap().pop_front().unwrap_or_default())
@@ -173,11 +196,12 @@ impl AiClient for FakeAi {
         &self,
         credentials: &Credentials,
         model: &str,
-        _generation: &Generation,
+        generation: &Generation,
     ) -> Result<TextStream, AiError> {
         self.record(FakeCall::Stream {
             model: model.to_owned(),
         });
+        self.generations.lock().unwrap().push(generation.clone());
         self.rejects(credentials)?;
 
         let text = self.replies.lock().unwrap().pop_front().unwrap_or_default().text;

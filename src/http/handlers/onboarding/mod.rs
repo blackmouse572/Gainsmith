@@ -1,8 +1,11 @@
 pub mod ai_connection;
 pub mod body_stats;
 pub mod daily_target;
+pub mod food_preferences;
 pub mod pt_target;
 pub mod target_adjustment;
+pub mod training_plan;
+pub mod training_plan_confirmation;
 
 use laravel::auth::Authenticated;
 use laravel::prelude::*;

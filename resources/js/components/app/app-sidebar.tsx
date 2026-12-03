@@ -30,8 +30,9 @@ export interface TodaySummary {
  * Left sidebar of the app shell, built on shadcn's Sidebar (Base UI) following ReUI's
  * icon-rail pattern (c-sidebar-2): it collapses to icons with tooltips and becomes a Sheet on narrow screens.
  */
-export function AppSidebar({ today }: { today?: TodaySummary | null }) {
-    const { url, props } = usePage<{ member?: Member | null }>();
+export function AppSidebar() {
+    const { url, props } = usePage<{ member?: Member | null; today?: TodaySummary | null }>();
+    const today = props.today;
     const { isMobile, setOpenMobile } = useSidebar();
     const closeOnMobile = () => isMobile && setOpenMobile(false);
 

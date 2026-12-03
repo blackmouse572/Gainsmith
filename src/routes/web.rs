@@ -3,15 +3,19 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::activity::undo;
-use crate::http::handlers::ai_connection::{check, key, models};
+use crate::http::handlers::ai_connection::{check, jev_key, key, models};
 use crate::http::handlers::check_ins::confirmation;
+use crate::http::handlers::exercises::merge;
 use crate::http::handlers::onboarding::{
-    ai_connection as onboarding_ai, body_stats, daily_target, pt_target, target_adjustment,
+    ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
+    training_plan, training_plan_confirmation,
 };
 use crate::http::handlers::settings::{account, ai_providers, quiet_hours, targets};
 use crate::http::handlers::thread::messages;
+use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::{
-    activity, check_ins, context, onboarding, progress, registration, session, settings, thread,
+    activity, check_ins, context, exercises, food_items, memories, onboarding, progress, registration, session,
+    settings, thread,
 };
 use crate::http::middleware::ensure_onboarded;
 
@@ -29,7 +33,17 @@ pub fn routes(route: &mut Router) {
         route.get("/onboarding", onboarding::show);
         route.get("/onboarding/body", body_stats::edit);
         route.put("/onboarding/body", body_stats::update);
+        route.get("/onboarding/food", food_preferences::edit);
+        route.put("/onboarding/food", food_preferences::update);
         route.get("/onboarding/ai", onboarding_ai::edit);
+        route.get("/onboarding/training-plan", training_plan::show);
+        route.post("/onboarding/training-plan", training_plan::store);
+        route.delete("/onboarding/training-plan", training_plan::destroy);
+        route.post(
+            "/onboarding/training-plan/confirmation",
+            training_plan_confirmation::store,
+        );
+        route.put("/planned-days/{planned_day}", planned_days::update);
         route.get("/onboarding/daily-target", daily_target::show);
         route.post("/onboarding/daily-target", daily_target::store);
         route.get("/onboarding/daily-target/adjust", target_adjustment::create);
@@ -41,6 +55,8 @@ pub fn routes(route: &mut Router) {
         route.delete("/ai/key", key::destroy);
         route.put("/ai/models", models::update);
         route.post("/ai/check", check::store);
+        route.put("/ai/jev-key", jev_key::update);
+        route.delete("/ai/jev-key", jev_key::destroy);
 
         route.delete("/settings/account", account::destroy);
 
@@ -48,8 +64,17 @@ pub fn routes(route: &mut Router) {
             route.get("/", thread::show);
             route.post("/thread/messages", messages::store);
             route.post("/activity/{activity}/undo", undo::store);
+            route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
+            route.delete("/training-plans/{training_plan}", training_plans::destroy);
+            route.put("/food-items/{food_item}", food_items::update);
             route.get("/progress", progress::show);
+            route.get("/exercises", exercises::index);
+            route.put("/exercises/{exercise}", exercises::update);
+            route.post("/exercises/{exercise}/merge", merge::store);
             route.get("/context", context::show);
+            route.post("/memories", memories::store);
+            route.put("/memories/{memory}", memories::update);
+            route.delete("/memories/{memory}", memories::destroy);
             route.get("/activity", activity::index);
             route.get("/settings", settings::show);
             route.get("/settings/ai", ai_providers::show);
