@@ -3,10 +3,13 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, Generated, Role, ToolCall};
-use app::models::{Activity, Memory, MemorySource, Message, User, WeighIn};
+use app::models::{
+    Activity, DayDraft, Exercise, ExerciseTarget, FoodItem, Meal, Memory, MemorySource, Message, PlanDraft, PlanSource,
+    Slot, TrainingPlan, User, WeighIn, Workout, WorkoutSet,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 use serde_json::{Value, json};
 
 use support::onboarded_member;
@@ -335,6 +338,359 @@ async fn a_weigh_in_before_4_am_counts_for_the_day_before(app: Application) -> l
     let result = &tool_results(&ai)[0];
     assert_eq!(result["count"], 1);
     assert_eq!(result["first"]["kg"], 58.3);
+
+    Ok(())
+}
+
+/// Ho Chi Minh City time on a December or late-November date.
+fn local(month: i8, day: i8, hour: i8) -> Timestamp {
+    civil::date(2026, month, day)
+        .at(hour, 0, 0, 0)
+        .in_tz("Asia/Ho_Chi_Minh")
+        .unwrap()
+        .timestamp()
+}
+
+async fn ate(
+    member: &User,
+    month: i8,
+    day: i8,
+    hour: i8,
+    slot: Slot,
+    items: &[(&str, i64, f64)],
+) -> laravel::Result<()> {
+    let meal = create!(Meal {
+        user_id: member.id,
+        message_id: None::<i64>,
+        slot,
+        eaten_at: local(month, day, hour),
+        day: civil::date(2026, month, day),
+    })
+    .await?;
+    for (name, calories, protein_g) in items {
+        create!(FoodItem {
+            meal_id: meal.id,
+            name: *name,
+            amount: "1 serving",
+            calories: *calories,
+            protein_g: *protein_g,
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn trained(member: &User, month: i8, day: i8, sets: &[(&Exercise, Option<f64>, i64)]) -> laravel::Result<()> {
+    let workout = create!(Workout {
+        user_id: member.id,
+        message_id: None::<i64>,
+        note: None::<String>,
+        planned_day_id: None::<i64>,
+        performed_at: local(month, day, 18),
+    })
+    .await?;
+    for (position, (exercise, weight_kg, reps)) in sets.iter().enumerate() {
+        create!(WorkoutSet {
+            workout_id: workout.id,
+            exercise_id: exercise.id,
+            position: position as i64,
+            weight_kg: *weight_kg,
+            reps: *reps,
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_prompt_no_longer_says_meals_and_workouts_are_coming(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(&app, answering("eating", json!({}), "Nothing logged yet."));
+    let member = onboarded_member().await?;
+
+    ask(&app, &member, "how am I eating?").await?;
+
+    let first = &ai.generations()[0];
+    assert!(!first.system.contains("coming soon"));
+    let tools: Vec<&str> = first.tools.iter().map(|tool| tool.name.as_str()).collect();
+    for tool in [
+        "weigh_ins",
+        "eating",
+        "meals_on",
+        "foods",
+        "workouts",
+        "exercise_history",
+        "training_plan",
+    ] {
+        assert!(tools.contains(&tool), "{tool} is offered");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn protein_on_a_day_adds_up_that_days_meals(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        answering(
+            "meals_on",
+            json!({ "day": "2026-12-02" }),
+            "You had 87 g protein yesterday.",
+        ),
+    );
+    let member = onboarded_member().await?;
+    let stranger = onboarded_member().await?;
+    ate(
+        &member,
+        12,
+        2,
+        8,
+        Slot::Breakfast,
+        &[("Eggs", 210, 18.0), ("Bánh mì", 300, 9.5)],
+    )
+    .await?;
+    ate(&member, 12, 2, 19, Slot::Dinner, &[("Chicken rice", 650, 40.0)]).await?;
+    // 02:00 on Thursday still belongs to Wednesday...
+    ate(&member, 12, 3, 2, Slot::Snack, &[("Whey shake", 120, 20.0)]).await?;
+    ate(&stranger, 12, 2, 12, Slot::Lunch, &[("Steak", 900, 70.0)]).await?;
+    // ...because the late snack is stored on the Day it counts for.
+    Meal::query()
+        .filter(Meal::user_id.eq(member.id))
+        .filter(Meal::slot.eq(Slot::Snack))
+        .update()
+        .day(civil::date(2026, 12, 2))
+        .await?;
+
+    let answer = ask(&app, &member, "how much protein did I eat yesterday?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["kcal"], 1280);
+    assert_eq!(result["protein_g"], 87.5);
+    let meals = result["meals"].as_array().unwrap();
+    assert_eq!(meals.len(), 3);
+    assert_eq!(meals[0]["slot"], "breakfast");
+    assert_eq!(meals[0]["time"], "08:00");
+    assert_eq!(
+        meals[0]["items"][1],
+        json!({ "name": "Bánh mì", "amount": "1 serving", "kcal": 300, "protein_g": 9.5 })
+    );
+    assert_eq!(answer.text, "You had 87 g protein yesterday.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn eating_over_a_week_counts_days_on_target_without_today(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        answering(
+            "eating",
+            json!({ "from": "2026-11-27", "to": "2026-12-03" }),
+            "2 of 3 days on target.",
+        ),
+    );
+    let member = onboarded_member().await?;
+    ate(&member, 11, 28, 12, Slot::Lunch, &[("Big lunch", 3000, 120.0)]).await?;
+    ate(&member, 11, 30, 12, Slot::Lunch, &[("Small lunch", 2000, 80.0)]).await?;
+    ate(&member, 12, 1, 12, Slot::Lunch, &[("Big lunch", 2900, 130.0)]).await?;
+    ate(&member, 12, 3, 7, Slot::Breakfast, &[("Oats", 400, 15.0)]).await?;
+    ate(&member, 11, 20, 12, Slot::Lunch, &[("Too early", 5000, 200.0)]).await?;
+
+    ask(&app, &member, "how many days did I hit my calories this week?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["logged_days"], 4);
+    assert_eq!(result["target"], json!({ "kcal": 2800, "protein_g": 110 }));
+    let finished = &result["finished_days"];
+    assert_eq!(finished["count"], 3);
+    assert_eq!(finished["days_on_target"], 2);
+    assert_eq!(finished["average_kcal"], 2633);
+    assert_eq!(finished["average_protein_g"], 110.0);
+    assert_eq!(finished["highest"]["day"], "2026-11-28");
+    assert_eq!(finished["lowest"]["kcal"], 2000);
+    let today = result["days"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        today,
+        &json!({ "day": "2026-12-03", "weekday": "Thursday", "kcal": 400, "protein_g": 15.0, "meals": 1, "so_far": true })
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn foods_are_found_by_part_of_their_name(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(&app, answering("foods", json!({ "name": "EGG" }), "Last on Tuesday."));
+    let member = onboarded_member().await?;
+    let stranger = onboarded_member().await?;
+    ate(
+        &member,
+        11,
+        29,
+        8,
+        Slot::Breakfast,
+        &[("Boiled eggs", 140, 12.0), ("Toast", 160, 5.0)],
+    )
+    .await?;
+    ate(&member, 12, 1, 8, Slot::Breakfast, &[("Egg fried rice", 520, 16.0)]).await?;
+    ate(&stranger, 12, 2, 8, Slot::Breakfast, &[("Eggs", 140, 12.0)]).await?;
+
+    ask(&app, &member, "when did I last have eggs?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["count"], 2);
+    assert_eq!(result["protein_g"], 28.0);
+    assert_eq!(result["items"][0]["name"], "Egg fried rice");
+    assert_eq!(result["items"][0]["day"], "2026-12-01");
+    assert_eq!(result["items"][1]["slot"], "breakfast");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_best_set_this_month_is_the_heaviest_one_logged(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        answering(
+            "exercise_history",
+            json!({ "name": "bench", "from": "2026-12-01", "to": "2026-12-03" }),
+            "Your best bench this month is 82.5 kg × 3.",
+        ),
+    );
+    let member = onboarded_member().await?;
+    let bench = Exercise::create_named(member.id, "Bench press").await?;
+    let squat = Exercise::create_named(member.id, "Squat").await?;
+    trained(&member, 11, 20, &[(&bench, Some(80.0), 5), (&squat, Some(100.0), 5)]).await?;
+    trained(&member, 12, 1, &[(&bench, Some(80.0), 6), (&bench, Some(82.5), 3)]).await?;
+    trained(&member, 12, 2, &[(&bench, Some(80.0), 8)]).await?;
+    let stranger = onboarded_member().await?;
+    let theirs = Exercise::create_named(stranger.id, "Bench press").await?;
+    trained(&stranger, 12, 2, &[(&theirs, Some(140.0), 1)]).await?;
+
+    ask(&app, &member, "what's my best bench this month?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["exercise"], "Bench press");
+    assert_eq!(result["sessions_in_range"], 2);
+    assert_eq!(
+        result["best_in_range"],
+        json!({ "kg": 82.5, "reps": 3, "day": "2026-12-01" })
+    );
+    assert_eq!(result["best_ever"], result["best_in_range"]);
+    assert_eq!(
+        result["sessions"],
+        json!([
+            { "kg": 80.0, "reps": 8, "day": "2026-12-02", "sets": 1, "record": false },
+            { "kg": 82.5, "reps": 3, "day": "2026-12-01", "sets": 2, "record": true },
+        ])
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_exercise_lists_the_members_exercises(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        answering("exercise_history", json!({ "name": "deadlift" }), "No deadlifts yet."),
+    );
+    let member = onboarded_member().await?;
+    Exercise::create_named(member.id, "Bench press").await?;
+    Exercise::create_named(member.id, "Squat").await?;
+
+    ask(&app, &member, "what's my best deadlift?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["found"], false);
+    assert_eq!(result["exercises"], json!(["Bench press", "Squat"]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn workouts_list_each_exercises_sets_newest_first(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        answering(
+            "workouts",
+            json!({ "from": "2026-11-26" }),
+            "You trained twice this week.",
+        ),
+    );
+    let member = onboarded_member().await?;
+    let squat = Exercise::create_named(member.id, "Squat").await?;
+    let pull_up = Exercise::create_named(member.id, "Pull-up").await?;
+    trained(&member, 11, 20, &[(&squat, Some(90.0), 5)]).await?;
+    trained(
+        &member,
+        11,
+        30,
+        &[(&squat, Some(100.0), 5), (&pull_up, None, 8), (&squat, Some(100.0), 4)],
+    )
+    .await?;
+    trained(&member, 12, 2, &[(&pull_up, None, 10)]).await?;
+
+    ask(&app, &member, "how often did I train this week?").await?;
+
+    let result = &tool_results(&ai)[0];
+    assert_eq!(result["count"], 2);
+    assert_eq!(result["training_days"], 2);
+    assert_eq!(result["workouts"][0]["day"], "2026-12-02");
+    assert_eq!(
+        result["workouts"][1]["exercises"],
+        json!([
+            { "name": "Squat", "sets": [{ "kg": 100.0, "reps": 5 }, { "kg": 100.0, "reps": 4 }] },
+            { "name": "Pull-up", "sets": [{ "kg": null, "bodyweight": true, "reps": 8 }] },
+        ])
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_training_plan_is_the_confirmed_one(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(&app, answering("training_plan", json!({}), "Push on Monday."));
+    let member = onboarded_member().await?;
+    let draft = PlanDraft {
+        name: "Push pull".into(),
+        days: vec![DayDraft {
+            weekday: 1,
+            name: "Push".into(),
+            exercises: vec![ExerciseTarget {
+                name: "Bench press".into(),
+                sets: 4,
+                reps: 8,
+                weight_kg: Some(60.0),
+            }],
+        }],
+    };
+    TrainingPlan::save_draft(member.id, &draft, PlanSource::Text, None)
+        .await?
+        .confirm()
+        .await?;
+
+    ask(&app, &member, "what's on my plan?").await?;
+
+    assert_eq!(
+        tool_results(&ai)[0],
+        json!({
+            "found": true,
+            "name": "Push pull",
+            "days": [{
+                "weekday": "Mon",
+                "name": "Push",
+                "exercises": [{ "name": "Bench press", "sets": 4, "reps": 8, "kg": 60.0 }],
+            }],
+        })
+    );
 
     Ok(())
 }

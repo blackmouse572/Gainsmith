@@ -337,7 +337,8 @@ pub struct TopSet {
 }
 
 impl TopSet {
-    fn beats(&self, other: &Self) -> bool {
+    /// Heavier, or the same weight for more reps.
+    pub fn beats(&self, other: &Self) -> bool {
         let (mine, theirs) = (self.weight_kg.unwrap_or(0.0), other.weight_kg.unwrap_or(0.0));
         mine > theirs || (mine == theirs && self.reps > other.reps)
     }
