@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -6,9 +6,12 @@ import { EmptyState } from '@/components/app/empty-state';
 import { MealCard } from '@/components/cards/meal-card';
 import { TodayCard } from '@/components/cards/today-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
+import { ContextPanel } from '@/components/context/context-panel';
+import type { Context } from '@/components/context/types';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
+import { RememberedNote } from '@/components/thread/remembered-note';
 import { StreamingText } from '@/components/thread/streaming-text';
 import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
@@ -16,10 +19,10 @@ import { liveUpdates } from '@/lib/echo';
 
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
-type Props = { messages: ThreadMessage[]; composer: ComposerInfo };
+type Props = { messages: ThreadMessage[]; composer: ComposerInfo; context: Context };
 type Answer = { intent: Intent; about_id: number };
 
-export default function Thread({ messages, composer }: Props) {
+export default function Thread({ messages, composer, context }: Props) {
     const clock = new Intl.DateTimeFormat('en-GB', {
         hour: '2-digit',
         minute: '2-digit',
@@ -32,7 +35,7 @@ export default function Thread({ messages, composer }: Props) {
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
-    const reload = useCallback(() => router.reload({ only: ['messages', 'today'] }), []);
+    const reload = useCallback(() => router.reload({ only: ['messages', 'today', 'context'] }), []);
     const append = useCallback(
         ({ message_id, text }: { message_id: number; text: string }) =>
             setStreamed((streams) => ({ ...streams, [message_id]: (streams[message_id] ?? '') + text })),
@@ -56,7 +59,7 @@ export default function Thread({ messages, composer }: Props) {
             { text, ...answer },
             {
                 preserveScroll: true,
-                only: ['messages', 'today'],
+                only: ['messages', 'today', 'context'],
                 onStart: () => {
                     setSending(true);
                     setError(undefined);
@@ -74,15 +77,7 @@ export default function Thread({ messages, composer }: Props) {
             subtitle={today.format(new Date())}
             workPanel={{
                 title: 'Context',
-                content: (
-                    <p className="text-sm text-muted-foreground">
-                        What your coach knows about you will show here: your Daily Target, body stats, Memories and
-                        Training Plan.{' '}
-                        <Link href="/context" className="text-foreground underline underline-offset-4">
-                            Open Context
-                        </Link>
-                    </p>
-                ),
+                content: <ContextPanel context={context} />,
             }}
         >
             {liveUpdates && <LiveThread channel={composer.channel} onDelta={append} onUpdated={reload} />}
@@ -170,6 +165,8 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'remembered':
+            return <RememberedNote>{card.text}</RememberedNote>;
     }
 }
 

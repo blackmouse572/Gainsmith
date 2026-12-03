@@ -20,7 +20,13 @@ export type QuestionCardData = {
     about_id: number;
 };
 
-export type CardData = WeighInCardData | MealCardData | TodayCardData | QuestionCardData;
+export type RememberedCardData = {
+    type: 'remembered';
+    memory_id: number;
+    text: string;
+};
+
+export type CardData = WeighInCardData | MealCardData | TodayCardData | QuestionCardData | RememberedCardData;
 
 export type ThreadMessage = {
     id: number;

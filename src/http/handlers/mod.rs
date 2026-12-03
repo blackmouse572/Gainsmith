@@ -2,6 +2,7 @@ pub mod activity;
 pub mod ai_connection;
 pub mod context;
 pub mod food_items;
+pub mod memories;
 pub mod onboarding;
 pub mod progress;
 pub mod registration;

@@ -4,7 +4,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
-use crate::http::handlers::onboarding;
+use crate::http::handlers::onboarding::food_preferences;
 use crate::models::{BodyStats, Sex, User, WeighIn};
 use crate::onboarding::Step;
 
@@ -52,7 +52,7 @@ pub async fn edit(member: Authenticated<User>) -> laravel::Result<Page> {
     ))
 }
 
-/// Saves the body stats and records the starting weight as the Member's first Weigh-in.
+/// Saves the body stats and records the starting weight as the Member's first Weigh-in, then asks about food.
 pub async fn update(
     Authenticated(mut member): Authenticated<User>,
     Valid(form): Valid<UpdateBodyStats>,
@@ -92,5 +92,5 @@ pub async fn update(
     })
     .await?;
 
-    onboarding::show(Authenticated(member)).await
+    Ok(redirect!(food_preferences::edit))
 }

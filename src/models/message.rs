@@ -129,6 +129,7 @@ pub enum Card {
     Meal(MealCard),
     Today(TodayCard),
     Question(QuestionCard),
+    Remembered(RememberedCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -145,6 +146,7 @@ impl<'de> Deserialize<'de> for Card {
             "meal" => serde_json::from_value(value).map(Card::Meal),
             "today" => serde_json::from_value(value).map(Card::Today),
             "question" => serde_json::from_value(value).map(Card::Question),
+            "remembered" => serde_json::from_value(value).map(Card::Remembered),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -222,4 +224,11 @@ pub struct QuestionCard {
 pub struct QuestionOption {
     pub label: String,
     pub intent: Intent,
+}
+
+/// The note that something the Member said is saved as a Memory, with a link to Context.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RememberedCard {
+    pub memory_id: i64,
+    pub text: String,
 }

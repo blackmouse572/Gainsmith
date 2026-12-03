@@ -3,7 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::ai::AiClient;
+use crate::ai::{AiClient, JEV};
 use crate::models::{AiConnection, User};
 use crate::onboarding::Step;
 
@@ -33,7 +33,13 @@ pub async fn update(
     let listed = |id: &str| catalogue.iter().find(|model| model.id == id);
     const UNLISTED: &str = "That model isn't in your provider's list. Pick another.";
 
-    let decision_error = listed(&choice.decision_model).is_none().then_some(UNLISTED);
+    // With an extra OpenRouter key, Jev decides until the Member removes that key.
+    let decision_error = if connection.has_jev_key() {
+        (choice.decision_model != JEV)
+            .then_some("Jev makes your decisions. Remove your OpenRouter key to pick another.")
+    } else {
+        listed(&choice.decision_model).is_none().then_some(UNLISTED)
+    };
     let main_error = match listed(&choice.main_model) {
         None => Some(UNLISTED),
         Some(model) if !model.can_be_main() => {

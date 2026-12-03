@@ -159,6 +159,7 @@ async fn the_today_card_totals_only_the_current_day(app: Application) -> laravel
         &app,
         FakeAi::new()
             .decides("meal", 0.93)
+            .decides("nothing", 0.9)
             .replies(reads_lunch())
             .decides("today", 0.9),
     );

@@ -14,7 +14,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         .filter_map(|card| match card {
             Card::WeighIn(card) => Some(card.activity_id),
             Card::Meal(card) => Some(card.activity_id),
-            Card::Today(_) | Card::Question(_) => None,
+            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => None,
         })
         .collect();
     let meal_ids: Vec<i64> = cards()
@@ -53,7 +53,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                 card.kcal = Some(today.kcal);
                 card.protein = Some(today.protein);
             }
-            Card::Question(_) => {}
+            Card::Question(_) | Card::Remembered(_) => {}
         }
     }
 
