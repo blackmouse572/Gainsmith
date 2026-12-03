@@ -425,18 +425,29 @@ async fn chat(
 
 async fn spent(connection: &AiConnection, message: &Message, spent: &[Spent]) -> laravel::Result<()> {
     for call in spent {
-        AiUsage::record(
-            message.user_id,
-            Some(message.id),
-            connection.provider,
-            &call.model,
-            Purpose::Message,
-            call.usage,
-        )
-        .await?;
+        record_usage(connection, message.user_id, message.id, &call.model, call.usage).await?;
     }
 
     Ok(())
+}
+
+/// Counts one call's tokens against the Member message it answers.
+async fn record_usage(
+    connection: &AiConnection,
+    member_id: i64,
+    message_id: i64,
+    model: &str,
+    usage: Usage,
+) -> laravel::Result<()> {
+    AiUsage::record(
+        member_id,
+        Some(message_id),
+        connection.provider,
+        model,
+        Purpose::Message,
+        usage,
+    )
+    .await
 }
 
 fn coach(memories: &[Memory]) -> String {
