@@ -14,11 +14,23 @@ use super::{
 /// What the app asked the fake, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FakeCall {
-    Check { key: String },
-    Catalogue { key: String },
-    Decide { model: String, question: String },
-    Generate { model: String },
-    Stream { model: String },
+    Check {
+        key: String,
+    },
+    Catalogue {
+        key: String,
+    },
+    Decide {
+        key: String,
+        model: String,
+        question: String,
+    },
+    Generate {
+        model: String,
+    },
+    Stream {
+        model: String,
+    },
 }
 
 #[derive(Default)]
@@ -133,6 +145,7 @@ impl AiClient for FakeAi {
         decision: &Decision,
     ) -> Result<Option<Decided>, AiError> {
         self.record(FakeCall::Decide {
+            key: credentials.key.clone(),
             model: model.to_owned(),
             question: decision.question.clone(),
         });

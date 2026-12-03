@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::activity::undo;
-use crate::http::handlers::ai_connection::{check, key, models};
+use crate::http::handlers::ai_connection::{check, jev_key, key, models};
 use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, pt_target, target_adjustment,
 };
@@ -38,6 +38,8 @@ pub fn routes(route: &mut Router) {
         route.delete("/ai/key", key::destroy);
         route.put("/ai/models", models::update);
         route.post("/ai/check", check::store);
+        route.put("/ai/jev-key", jev_key::update);
+        route.delete("/ai/jev-key", jev_key::destroy);
 
         route.middleware(ensure_onboarded).group(|route| {
             route.get("/", thread::show);
