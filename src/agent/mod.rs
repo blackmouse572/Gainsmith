@@ -111,12 +111,15 @@ enum Classified {
 }
 
 async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<Classified, AiError> {
-    let credentials = connection.credentials();
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let decision = intent_decision(text);
 
-    let first = ai.decide(&credentials, decision_model, &decision).await?;
+    // Without Jev the main model is also the decision model and reports its own confidence (ADR 0002),
+    // so there is nothing to cascade to.
+    let first = ai
+        .decide(&connection.decision_credentials(), decision_model, &decision)
+        .await?;
     if let Some(intent) = confident(first.as_ref()) {
         return Ok(Classified::Sure(intent));
     }
@@ -124,7 +127,7 @@ async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> R
         return Ok(Classified::Unsure(likely(first.as_ref())));
     }
 
-    let second = ai.decide(&credentials, main_model, &decision).await?;
+    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
     if let Some(intent) = confident(second.as_ref()) {
         return Ok(Classified::Sure(intent));
     }

@@ -19,7 +19,12 @@ export function ModelChoices({ ai, connection }: { ai: ConnectionPage; connectio
     const errors = usePage().props.errors as Partial<Record<Role, string>>;
     const providerName = providers[connection.provider].name;
 
-    const describe = (id: string | null) => {
+    // Jev runs on the extra OpenRouter key, so it isn't in DeepSeek's list and can't be swapped here.
+    const jevDecides = (role: Role) => role === 'decision_model' && connection.jev_key_last4 !== null;
+
+    const describe = (role: Role) => {
+        if (jevDecides(role)) return 'Jev · on your OpenRouter key';
+        const id = connection[role];
         const model = ai.models.find((candidate) => candidate.id === id);
         if (!model) return id ?? 'Not picked yet';
 
@@ -49,18 +54,20 @@ export function ModelChoices({ ai, connection }: { ai: ConnectionPage; connectio
                     >
                         <div className="flex min-w-0 flex-col gap-0.5">
                             <span className="text-sm font-medium">{roles[role].title}</span>
-                            <span className="text-xs text-muted-foreground">{describe(connection[role])}</span>
+                            <span className="text-xs text-muted-foreground">{describe(role)}</span>
                             {errors[role] && <span className="text-xs text-destructive">{errors[role]}</span>}
                         </div>
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={ai.models.length === 0}
-                            onClick={() => setPicking(role)}
-                            aria-label={`Change ${roles[role].title.toLowerCase()}`}
-                        >
-                            Change
-                        </Button>
+                        {!jevDecides(role) && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={ai.models.length === 0}
+                                onClick={() => setPicking(role)}
+                                aria-label={`Change ${roles[role].title.toLowerCase()}`}
+                            >
+                                Change
+                            </Button>
+                        )}
                     </div>
                 ))}
             </div>

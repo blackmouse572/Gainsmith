@@ -16,6 +16,8 @@ export type ConnectionSummary = {
     decision_model: string | null;
     main_model: string | null;
     checked_at: string | null;
+    /** Set when a DeepSeek Member added an OpenRouter key so Jev makes the decisions. */
+    jev_key_last4: string | null;
 };
 
 /** What the Connect your AI step and the AI providers page receive. Never the key itself. */

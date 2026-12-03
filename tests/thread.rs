@@ -58,7 +58,9 @@ fn decisions(ai: &FakeAi) -> Vec<String> {
     ai.calls()
         .into_iter()
         .filter_map(|call| match call {
-            FakeCall::Decide { model, question } if question == "What is the Member's message about?" => Some(model),
+            FakeCall::Decide { model, question, .. } if question == "What is the Member's message about?" => {
+                Some(model)
+            }
             _ => None,
         })
         .collect()
