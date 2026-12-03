@@ -4,16 +4,18 @@ use laravel::prelude::*;
 
 use crate::http::handlers::activity::undo;
 use crate::http::handlers::ai_connection::{check, jev_key, key, models};
+use crate::http::handlers::check_ins::confirmation;
 use crate::http::handlers::exercises::merge;
 use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
     training_plan, training_plan_confirmation,
 };
-use crate::http::handlers::settings::{account, ai_providers};
+use crate::http::handlers::settings::{account, ai_providers, quiet_hours, targets};
 use crate::http::handlers::thread::messages;
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::{
-    activity, context, exercises, food_items, memories, onboarding, progress, registration, session, settings, thread,
+    activity, check_ins, context, exercises, food_items, memories, onboarding, progress, registration, session,
+    settings, thread,
 };
 use crate::http::middleware::ensure_onboarded;
 
@@ -77,6 +79,11 @@ pub fn routes(route: &mut Router) {
             route.get("/settings", settings::show);
             route.get("/settings/ai", ai_providers::show);
             route.get("/settings/account", account::show);
+            route.get("/settings/targets", targets::show);
+            route.put("/settings/quiet-hours", quiet_hours::update);
+            route.put("/check-ins/{check_in}", check_ins::update);
+            route.delete("/check-ins/{check_in}", check_ins::destroy);
+            route.post("/check-ins/{check_in}/confirmation", confirmation::store);
         });
     });
 

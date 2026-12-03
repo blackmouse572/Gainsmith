@@ -3,11 +3,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use laravel::time::civil;
 
-use crate::models::{Activity, Card, FoodItem, FoodItemView, Message, PlanCardState, TrainingPlan, User};
+use crate::models::{
+    Activity, Card, CheckIn, ConfirmState, FoodItem, FoodItemView, Message, PlanCardState, TrainingPlan, User,
+};
 use crate::today::Today;
 
 /// Brings Cards up to date with the Entries they show: undone Activity items, edited Food Items, the Day's totals,
-/// confirmed or cancelled Training Plans.
+/// confirmed or cancelled Training Plans and Check-ins.
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
@@ -32,7 +34,15 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         })
         .collect();
 
+    let check_in_ids: Vec<i64> = cards()
+        .filter_map(|card| match card {
+            Card::Confirm(card) => Some(card.check_in_id),
+            _ => None,
+        })
+        .collect();
+
     let undone = undone_activities(activity_ids).await?;
+    let check_ins = check_ins(check_in_ids).await?;
     let plans = plans(plan_ids).await?;
     let items = items_by_meal(meal_ids).await?;
     let mut totals = BTreeMap::new();
@@ -65,11 +75,31 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                     Some(_) => PlanCardState::Pending,
                 }
             }
-            Card::WeighIn(_) | Card::Workout(_) | Card::Question(_) | Card::Remembered(_) | Card::PlannedDay(_) => {}
+            Card::Confirm(card) => {
+                card.state = match check_ins.iter().find(|check_in| check_in.id == card.check_in_id) {
+                    Some(check_in) if check_in.confirmed => ConfirmState::Confirmed,
+                    Some(_) => ConfirmState::Pending,
+                    None => ConfirmState::Cancelled,
+                };
+            }
+            Card::WeighIn(_)
+            | Card::Workout(_)
+            | Card::Question(_)
+            | Card::Remembered(_)
+            | Card::PlannedDay(_)
+            | Card::CheckIn(_) => {}
         }
     }
 
     Ok(messages)
+}
+
+async fn check_ins(ids: Vec<i64>) -> laravel::Result<Vec<CheckIn>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    CheckIn::query().filter(CheckIn::id.is_in(ids)).get().await
 }
 
 async fn plans(ids: Vec<i64>) -> laravel::Result<Vec<TrainingPlan>> {

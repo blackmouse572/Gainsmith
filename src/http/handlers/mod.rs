@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod ai_connection;
+pub mod check_ins;
 pub mod context;
 pub mod exercises;
 pub mod food_items;

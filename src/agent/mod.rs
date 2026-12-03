@@ -2,6 +2,7 @@
 //! when it is unsure, and one short question when both are.
 
 mod answer;
+mod check_in;
 mod data;
 pub mod live;
 mod meal;
@@ -23,7 +24,7 @@ const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
 Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins, meals \
-and workouts.";
+and workouts, and set reminders.";
 
 const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
 and never suggest something they rule out:";
@@ -225,6 +226,7 @@ async fn act(
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
+        Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,

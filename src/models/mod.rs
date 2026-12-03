@@ -1,6 +1,7 @@
 mod activity;
 mod ai_connection;
 mod body_stats;
+mod check_in;
 mod daily_target;
 mod exercise;
 mod meal;
@@ -14,14 +15,15 @@ mod workout;
 pub use activity::{Activity, Subject};
 pub use ai_connection::{AiConnection, AiConnectionFactory, ConnectionSummary, last4};
 pub use body_stats::{BodyStats, BodyStatsFactory, Sex};
+pub use check_in::{CheckIn, CheckInKind, Repeats};
 pub use daily_target::{DailyTarget, Estimate, TargetSource};
 pub use exercise::{Exercise, ExerciseAlias};
 pub use meal::{FoodItem, Meal, Slot};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};
 pub use message::{
-    Author, Card, FoodItemView, Intent, MealCard, Message, PlanCard, PlanCardState, PlannedDayCard, PlannedProgress,
-    QuestionCard, QuestionOption, RememberedCard, Status, TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise,
-    WorkoutCardSet,
+    Author, Card, CheckInCard, ConfirmCard, ConfirmState, FoodItemView, Intent, MealCard, Message, PlanCard,
+    PlanCardState, PlannedDayCard, PlannedProgress, QuestionCard, QuestionOption, RememberedCard, Status, TodayCard,
+    WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
 };
 pub use training_plan::{
     DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,

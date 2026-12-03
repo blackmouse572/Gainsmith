@@ -1,7 +1,7 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 
 #[model]
 #[derive(Authenticatable)]
@@ -16,6 +16,11 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     #[default]
     pub time_zone: String,
+    /// No Check-ins between these local times; they wait until the window ends.
+    #[default]
+    pub quiet_from: civil::Time,
+    #[default]
+    pub quiet_until: civil::Time,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -9,7 +9,8 @@ export type Intent =
     | 'question'
     | 'small_talk'
     | 'training_plan'
-    | 'planned_day';
+    | 'planned_day'
+    | 'check_in';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -29,6 +30,22 @@ export type QuestionCardData = {
     hint: string;
     options: { label: string; intent: Intent }[];
     about_id: number;
+};
+
+export type CheckInCardData = {
+    type: 'check_in';
+    check_in_id: number;
+    kind: 'weigh_in' | 'evening' | 'reminder';
+    kicker: string;
+    superseded: boolean;
+};
+
+export type ConfirmCardData = {
+    type: 'confirm';
+    check_in_id: number;
+    title: string;
+    text: string;
+    state: 'pending' | 'confirmed' | 'cancelled';
 };
 
 export type PlanCardData = {
@@ -75,7 +92,9 @@ export type CardData =
     | QuestionCardData
     | RememberedCardData
     | PlanCardData
-    | PlannedDayCardData;
+    | PlannedDayCardData
+    | CheckInCardData
+    | ConfirmCardData;
 
 export type ThreadMessage = {
     id: number;
