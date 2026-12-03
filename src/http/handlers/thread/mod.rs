@@ -5,6 +5,7 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
+use crate::http::handlers::context::Context;
 use crate::models::{Activity, AiConnection, Card, Message, User};
 
 /// How many recent messages the Thread opens with.
@@ -23,7 +24,9 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
         time_zone: member.time_zone.clone(),
     };
 
-    Ok(inertia::render("Thread", props! { messages, composer }))
+    let context = Context::of(member.id).await?;
+
+    Ok(inertia::render("Thread", props! { messages, composer, context }))
 }
 
 #[derive(Serialize)]
