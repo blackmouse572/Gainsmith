@@ -277,5 +277,8 @@
     { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "same như hôm qua" },
     { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "x2 nha" },
     { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "cái usual đó" },
-    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "again lần nữa" }
+    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "again lần nữa" },
+    { "kind": "daily_target", "language": "en", "intent": "daily_target", "text": "make my target 2800 kcal" },
+    { "kind": "daily_target", "language": "vi", "intent": "daily_target", "text": "PT bảo mình ăn 3000 kcal mỗi ngày" },
+    { "kind": "daily_target", "language": "mix", "intent": "daily_target", "text": "đổi protein target lên 150g nha" }
 ]

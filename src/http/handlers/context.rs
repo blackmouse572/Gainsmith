@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{BodyStats, DailyTarget, Memory, Message, PlanOutline, TrainingPlan, User, WeighIn};
+use crate::models::{BodyStats, Memory, Message, PlanOutline, ShownTarget, TrainingPlan, User, WeighIn};
 
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Context"));
@@ -23,7 +23,7 @@ const RECENT_PHOTOS: u64 = 12;
 #[derive(Debug, Serialize)]
 pub struct Context {
     memories: Vec<Memory>,
-    daily_target: Option<DailyTarget>,
+    daily_target: Option<ShownTarget>,
     body: Option<Body>,
     training_plan: Option<PlanOutline>,
     photos: Vec<Photo>,
@@ -60,7 +60,7 @@ impl Context {
     pub async fn of(member_id: i64) -> laravel::Result<Self> {
         Ok(Self {
             memories: Memory::of(member_id).await?,
-            daily_target: DailyTarget::current(member_id).await?,
+            daily_target: ShownTarget::of(member_id).await?,
             body: Body::of(member_id).await?,
             training_plan: match TrainingPlan::current(member_id).await? {
                 Some(plan) => Some(plan.outline().await?),

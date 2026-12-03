@@ -32,7 +32,9 @@ pub async fn create(member: Authenticated<User>) -> laravel::Result<Response> {
 }
 
 pub async fn store(member: Authenticated<User>, Valid(numbers): Valid<TargetNumbers>) -> laravel::Result<Redirect> {
-    save(&member, numbers, TargetSource::Adjusted).await?;
+    if !has_pt_numbers(member.id).await? {
+        save(&member, numbers, TargetSource::Adjusted).await?;
+    }
 
     onboarding::show(member).await
 }
@@ -45,4 +47,11 @@ pub async fn save(member: &User, numbers: TargetNumbers, source: TargetSource) -
         source,
     })
     .await
+}
+
+/// Onboarding never replaces numbers the PT already gave.
+pub async fn has_pt_numbers(member_id: i64) -> laravel::Result<bool> {
+    Ok(DailyTarget::current(member_id)
+        .await?
+        .is_some_and(|target| target.source == TargetSource::Pt))
 }
