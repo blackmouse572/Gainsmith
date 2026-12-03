@@ -12,6 +12,6 @@ pub use ai_connection::{AiConnection, AiConnectionFactory, ConnectionSummary, la
 pub use body_stats::{BodyStats, BodyStatsFactory, Sex};
 pub use daily_target::{DailyTarget, Estimate, TargetSource};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};
-pub use message::{Author, Card, Intent, Message, QuestionCard, QuestionOption, Status, WeighInCard};
+pub use message::{Author, Card, Intent, Message, QuestionCard, QuestionOption, RememberedCard, Status, WeighInCard};
 pub use user::{User, UserFactory};
 pub use weigh_in::WeighIn;

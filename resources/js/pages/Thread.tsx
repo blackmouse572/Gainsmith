@@ -9,6 +9,7 @@ import type { Context } from '@/components/context/types';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
+import { RememberedNote } from '@/components/thread/remembered-note';
 import { StreamingText } from '@/components/thread/streaming-text';
 import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
@@ -32,7 +33,7 @@ export default function Thread({ messages, composer, context }: Props) {
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
-    const reload = useCallback(() => router.reload({ only: ['messages'] }), []);
+    const reload = useCallback(() => router.reload({ only: ['messages', 'context'] }), []);
     const append = useCallback(
         ({ message_id, text }: { message_id: number; text: string }) =>
             setStreamed((streams) => ({ ...streams, [message_id]: (streams[message_id] ?? '') + text })),
@@ -56,7 +57,7 @@ export default function Thread({ messages, composer, context }: Props) {
             { text, ...answer },
             {
                 preserveScroll: true,
-                only: ['messages'],
+                only: ['messages', 'context'],
                 onStart: () => {
                     setSending(true);
                     setError(undefined);
@@ -158,6 +159,8 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'remembered':
+            return <RememberedNote>{card.text}</RememberedNote>;
     }
 }
 
