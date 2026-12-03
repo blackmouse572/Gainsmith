@@ -74,12 +74,14 @@ async fn weigh_ins_of(member: &User) -> laravel::Result<Vec<f64>> {
         .collect())
 }
 
-/// Which key and model each decision ran on, in order.
+/// Which key and model each intent decision ran on, in order.
 fn decisions(ai: &FakeAi) -> Vec<(String, String)> {
     ai.calls()
         .into_iter()
         .filter_map(|call| match call {
-            FakeCall::Decide { key, model, .. } => Some((key, model)),
+            FakeCall::Decide { key, model, question } if question == "What is the Member's message about?" => {
+                Some((key, model))
+            }
             _ => None,
         })
         .collect()
@@ -144,6 +146,12 @@ async fn an_open_router_key_hands_decisions_to_jev_and_keeps_the_main_model(app:
     send(&app, &member, "61.8 after the gym").await;
 
     assert_eq!(decisions(&ai), [on(JEV_KEY, JEV)]);
+    assert!(
+        ai.calls()
+            .iter()
+            .all(|call| !matches!(call, FakeCall::Decide { key, model, .. } if model == JEV && key != JEV_KEY)),
+        "every Jev decision, the Memory one too, runs on the OpenRouter key"
+    );
     assert_eq!(weigh_ins_of(&member).await?, [58.5, 61.8]);
 
     Ok(())

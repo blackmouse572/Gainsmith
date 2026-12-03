@@ -62,7 +62,6 @@ pub async fn remember(
 
 /// Only a confident yes counts: a Memory is never a guess.
 async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<bool, AiError> {
-    let credentials = connection.credentials();
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let decision = Decision::new("Does the Member's message state a lasting fact about themselves?")
@@ -77,7 +76,9 @@ async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str)
              their budget, or an instruction from their PT.",
         );
 
-    let first = ai.decide(&credentials, decision_model, &decision).await?;
+    let first = ai
+        .decide(&connection.decision_credentials(), decision_model, &decision)
+        .await?;
     if let Some(decided) = first.filter(|decided| decided.confidence() >= CONFIDENT) {
         return Ok(decided.choice == "memory");
     }
@@ -85,7 +86,7 @@ async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str)
         return Ok(false);
     }
 
-    let second = ai.decide(&credentials, main_model, &decision).await?;
+    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
     Ok(second.is_some_and(|decided| decided.confidence() >= CONFIDENT && decided.choice == "memory"))
 }
 
