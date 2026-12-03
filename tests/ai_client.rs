@@ -2,7 +2,7 @@
 
 use app::ai::{
     AiClient, AiError, Chunk, Credentials, Decision, Generation, Image, JEV, Message, Provider, ProviderClient, Tool,
-    Usage,
+    ToolCall, Usage,
 };
 use laravel::http::client;
 use laravel::stream::TryStreamExt;
@@ -270,6 +270,43 @@ async fn generation_sends_photos_and_reads_tool_calls(_app: Application) -> lara
         let body = request.data();
         body["messages"][1]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,AAAA"
             && body["tools"][0]["function"]["name"] == "log_meal"
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tool_results_go_back_to_the_model_with_their_call(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "openrouter.ai/api/v1/chat/completions",
+        json!({ "choices": [{ "message": { "content": "You weighed 57.2 kg." } }] }),
+    );
+    let call = ToolCall {
+        id: "call_1".into(),
+        name: "weigh_in_near".into(),
+        arguments: json!({ "day": "2026-11-03" }),
+    };
+    let generation = Generation {
+        system: "Answer from the tools.".into(),
+        messages: vec![
+            Message::user("what did I weigh a month ago?"),
+            Message::calling("", vec![call.clone()]),
+            Message::tool_result(&call, &json!({ "kg": 57.2 })),
+        ],
+        tools: vec![],
+    };
+
+    ProviderClient
+        .generate(&open_router(), "anthropic/claude-sonnet-4.5", &generation)
+        .await?;
+
+    http.assert_sent(|request| {
+        let messages = &request.data()["messages"];
+        messages[2]["tool_calls"][0]["id"] == "call_1"
+            && messages[2]["tool_calls"][0]["function"]["arguments"] == "{\"day\":\"2026-11-03\"}"
+            && messages[3]["role"] == "tool"
+            && messages[3]["tool_call_id"] == "call_1"
+            && messages[3]["content"] == "{\"kg\":57.2}"
     });
 
     Ok(())

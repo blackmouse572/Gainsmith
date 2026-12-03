@@ -51,6 +51,9 @@ pub async fn update(
                 decision_model,
                 main_model,
                 checked_at: Some(checked_at),
+                // The extra OpenRouter key only serves a DeepSeek connection.
+                jev_key: None::<String>,
+                jev_key_last4: None::<String>,
             })
             .await?;
         }

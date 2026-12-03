@@ -138,6 +138,8 @@ impl Decided {
 pub enum Role {
     User,
     Assistant,
+    /// The result of a tool call, sent back so the model can use it.
+    Tool,
 }
 
 #[derive(Clone, Debug)]
@@ -145,6 +147,10 @@ pub struct Message {
     pub role: Role,
     pub text: String,
     pub images: Vec<Image>,
+    /// The tools an assistant message called.
+    pub tool_calls: Vec<ToolCall>,
+    /// The call a tool message answers.
+    pub tool_call_id: Option<String>,
 }
 
 impl Message {
@@ -153,6 +159,8 @@ impl Message {
             role: Role::User,
             text: text.to_owned(),
             images: Vec::new(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
         }
     }
 
@@ -161,6 +169,27 @@ impl Message {
             role: Role::Assistant,
             text: text.to_owned(),
             images: Vec::new(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// The model's turn that asked for these tool calls.
+    pub fn calling(text: &str, tool_calls: Vec<ToolCall>) -> Self {
+        Self {
+            tool_calls,
+            ..Self::assistant(text)
+        }
+    }
+
+    /// What a tool returned for `call`.
+    pub fn tool_result(call: &ToolCall, result: &Value) -> Self {
+        Self {
+            role: Role::Tool,
+            text: result.to_string(),
+            images: Vec::new(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call.id.clone()),
         }
     }
 

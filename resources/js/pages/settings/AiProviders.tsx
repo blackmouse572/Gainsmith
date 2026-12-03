@@ -3,6 +3,7 @@ import { Pencil, Plus, TrashBin } from '@gravity-ui/icons';
 import { useState } from 'react';
 
 import { DataNotice } from '@/components/ai/data-notice';
+import { JevKey } from '@/components/ai/jev-key';
 import { KeyForm } from '@/components/ai/key-form';
 import { ModelChoices } from '@/components/ai/model-choices';
 import { ProviderCard } from '@/components/ai/provider-card';
@@ -143,6 +144,15 @@ export default function AiProviders({ ai, usage }: { ai: ConnectionPage; usage: 
                             It runs on every message, so it makes up most of the cost.
                         </div>
                     </SettingsGroup>
+
+                    {connection.provider === 'deep_seek' && (
+                        <SettingsGroup
+                            title="Jev decisions (optional)"
+                            description="Add an OpenRouter key and Jev, a small decision model, works out what each message is. DeepSeek keeps writing the replies."
+                        >
+                            <JevKey connection={connection} />
+                        </SettingsGroup>
+                    )}
 
                     {usage && (
                         <SettingsGroup

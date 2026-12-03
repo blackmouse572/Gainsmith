@@ -1,6 +1,7 @@
 //! The Member's AI Connection (ADR 0001), shared by the Onboarding step and Settings.
 
 pub mod check;
+pub mod jev_key;
 pub mod key;
 pub mod models;
 

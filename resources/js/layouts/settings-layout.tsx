@@ -1,12 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { PlugConnection, Person } from '@gravity-ui/icons';
+import { Bell, PlugConnection, Person } from '@gravity-ui/icons';
 import type { ReactNode } from 'react';
 
 import { AppLayout } from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
 
-// Later tickets add Preferences, and Targets and check-ins.
+// A later ticket adds Preferences.
 const sections = [
+    { group: 'You', items: [{ title: 'Targets and check-ins', href: '/settings/targets', icon: Bell }] },
     { group: 'Coach', items: [{ title: 'AI providers', href: '/settings/ai', icon: PlugConnection }] },
     { group: 'Account', items: [{ title: 'Account and data', href: '/settings/account', icon: Person }] },
 ];

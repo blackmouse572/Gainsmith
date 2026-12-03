@@ -53,7 +53,7 @@ async fn members_connect_their_ai_after_their_body_stats(app: Application) -> la
         .assert_ok()
         .assert_inertia()
         .component("onboarding/ConnectAi")
-        .equals("progress.number", 2)
+        .equals("progress.number", 3)
         .equals("progress.label", "Connect your AI")
         .equals("ai.connection", json!(null));
 
