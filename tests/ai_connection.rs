@@ -53,7 +53,7 @@ async fn members_connect_their_ai_after_their_body_stats(app: Application) -> la
         .assert_ok()
         .assert_inertia()
         .component("onboarding/ConnectAi")
-        .equals("progress.number", 2)
+        .equals("progress.number", 3)
         .equals("progress.label", "Connect your AI")
         .equals("ai.connection", json!(null));
 
@@ -285,6 +285,44 @@ async fn deleting_the_key_locks_the_app_until_a_new_one_is_saved(app: Applicatio
         .acting_as(&member)
         .await
         .assert_redirect_to("/onboarding/ai");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failed_key_test_keeps_the_previous_provider_and_models(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .rejecting("sk-deepseek-bad-0000")
+            .rejecting("sk-or-v1-bad-0000"),
+    );
+    let member = onboarded_member().await?;
+    let mut connection = AiConnection::of(member.id).await?.expect("connected");
+    laravel::model::update!(connection {
+        decision_model: Some("deepseek/deepseek-v3.2"),
+        main_model: Some("google/gemini-2.5-flash"),
+    })
+    .await?;
+
+    // A switch to the other provider, and a replacement key for the same one.
+    for (provider, key) in [
+        ("deep_seek", "sk-deepseek-bad-0000"),
+        ("open_router", "sk-or-v1-bad-0000"),
+    ] {
+        app.put("/ai/key")
+            .acting_as(&member)
+            .from("/settings/ai")
+            .form(key_form(provider, key))
+            .await
+            .assert_redirect_back_with_errors(&["api_key"]);
+
+        let connection = AiConnection::of(member.id).await?.expect("still connected");
+        assert_eq!(connection.provider, Provider::OpenRouter);
+        assert_eq!(connection.api_key.as_str(), "sk-or-v1-test-key-7f3a");
+        assert_eq!(connection.decision_model.as_deref(), Some("deepseek/deepseek-v3.2"));
+        assert_eq!(connection.main_model.as_deref(), Some("google/gemini-2.5-flash"));
+    }
 
     Ok(())
 }
