@@ -1,6 +1,9 @@
 mod support;
 
-use app::models::{BodyStats, DailyTarget, Memory, MemorySource, TargetSource, User, WeighIn};
+use app::models::{
+    BodyStats, DailyTarget, DayDraft, ExerciseTarget, Memory, MemorySource, PlanDraft, PlanSource, TargetSource,
+    TrainingPlan, User, WeighIn,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -265,6 +268,51 @@ async fn members_cannot_touch_someone_elses_memories(app: Application) -> larave
         .assert_not_found();
 
     assert_eq!(texts(&someone_else).await?, ["Allergic to peanuts"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn context_shows_the_confirmed_training_plan(app: Application) -> laravel::Result<()> {
+    let member = onboarded_member().await?;
+    app.get("/context")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan", serde_json::Value::Null);
+
+    let draft = PlanDraft {
+        name: "Upper / Lower".into(),
+        days: vec![DayDraft {
+            weekday: 1,
+            name: "Upper A".into(),
+            exercises: vec![ExerciseTarget {
+                name: "Bench press".into(),
+                sets: 3,
+                reps: 8,
+                weight_kg: Some(80.0),
+            }],
+        }],
+    };
+    let plan = TrainingPlan::save_draft(member.id, &draft, PlanSource::Text, None).await?;
+    app.get("/context")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan", serde_json::Value::Null);
+
+    plan.confirm().await?;
+    app.get("/context")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan.name", "Upper / Lower")
+        .equals("context.training_plan.days.0.exercises.0.name", "Bench press");
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("context.training_plan.days.0.name", "Upper A");
 
     Ok(())
 }

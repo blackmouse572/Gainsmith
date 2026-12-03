@@ -3,8 +3,12 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, FakeCall, Generated, ToolCall};
-use app::models::{Activity, Card, Exercise, Message, User, Workout, WorkoutCard, WorkoutSet};
+use app::models::{
+    Activity, Card, DayDraft, Exercise, ExerciseTarget, Message, PlanDraft, PlanSource, TrainingPlan, User, Workout,
+    WorkoutCard, WorkoutSet,
+};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::json;
 
 use support::onboarded_member;
@@ -373,6 +377,97 @@ async fn another_members_exercises_are_not_found(app: Application) -> laravel::R
         .await
         .assert_inertia()
         .has_count("exercises", 2);
+
+    Ok(())
+}
+
+fn target(name: &str, sets: i64, reps: i64, weight_kg: f64) -> ExerciseTarget {
+    ExerciseTarget {
+        name: name.into(),
+        sets,
+        reps,
+        weight_kg: Some(weight_kg),
+    }
+}
+
+#[laravel::test]
+async fn the_workout_card_shows_planned_against_done(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new());
+    let member = onboarded_member().await?;
+    let bench = Exercise::create_named(member.id, "Bench press").await?;
+    Exercise::create_named(member.id, "Squat").await?;
+    let draft = PlanDraft {
+        name: "Full body".into(),
+        days: vec![DayDraft {
+            weekday: 3,
+            name: "Wednesday A".into(),
+            exercises: vec![target("Bench press", 3, 8, 80.0), target("Squat", 3, 5, 100.0)],
+        }],
+    };
+    TrainingPlan::save_draft(member.id, &draft, PlanSource::Text, None)
+        .await?
+        .confirm()
+        .await?;
+    // Wednesday evening in Ho Chi Minh City.
+    app.travel_to("2026-12-02T11:00:00Z".parse::<Timestamp>()?);
+
+    send(&app, &member, "bench press 80x8x3").await;
+
+    let card = workout_card("bench press 80x8x3").await?;
+    assert_eq!(card.exercises[0].exercise_id, bench.id);
+    assert_eq!(card.exercises[0].target, Some(target("Bench press", 3, 8, 80.0)));
+    let planned = card.planned.expect("planned against done");
+    assert_eq!((planned.name.as_str(), planned.total), ("Wednesday A", 2));
+    assert_eq!(planned.left, [target("Squat", 3, 5, 100.0)]);
+    assert!(
+        reply_to("bench press 80x8x3")
+            .await?
+            .text
+            .ends_with("Still planned for Wednesday A: Squat."),
+        "{}",
+        reply_to("bench press 80x8x3").await?.text
+    );
+
+    send(&app, &member, "squat 100x5x3").await;
+
+    let card = workout_card("squat 100x5x3").await?;
+    assert!(card.planned.expect("planned against done").left.is_empty());
+    assert!(
+        reply_to("squat 100x5x3")
+            .await?
+            .text
+            .ends_with("That's everything planned for Wednesday A.")
+    );
+    assert_eq!(
+        Workout::query()
+            .get()
+            .await?
+            .iter()
+            .map(|workout| workout.planned_day_id.is_some())
+            .collect::<Vec<_>>(),
+        [true, true]
+    );
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("messages.1.cards.0.planned.left.0.name", "Squat")
+        .equals("messages.1.cards.0.exercises.0.target.sets", 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_a_plan_the_workout_card_has_no_planned_part(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new());
+    let member = onboarded_member().await?;
+    Exercise::create_named(member.id, "Bench press").await?;
+
+    send(&app, &member, "bench press 80x8x3").await;
+
+    let card = workout_card("bench press 80x8x3").await?;
+    assert!(card.planned.is_none());
+    assert!(card.exercises[0].target.is_none());
 
     Ok(())
 }

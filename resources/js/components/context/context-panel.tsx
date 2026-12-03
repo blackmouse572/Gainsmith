@@ -1,3 +1,4 @@
+import { PlanDays } from '@/components/plan/plan-days';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -51,7 +52,7 @@ export function ContextPanel({ context }: { context: Context }) {
                 )}
             </ContextSection>
             <ContextSection title="Training Plan">
-                <NoTrainingPlan />
+                {context.training_plan ? <PlanDays days={context.training_plan.days} /> : <NoTrainingPlan />}
             </ContextSection>
             <Link href="/context" className="self-center py-2 text-sm font-medium">
                 Open Context as a page

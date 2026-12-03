@@ -3,6 +3,7 @@
 
 use laravel::db;
 use laravel::model::create;
+use laravel::time::civil;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -10,8 +11,8 @@ use super::{CONFIDENT, Failure, Reply};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, Exercise, Subject, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
-    WorkoutSet,
+    Activity, AiConnection, Card, DayOutline, Exercise, ExerciseTarget, PlannedDay, PlannedProgress, Subject, User,
+    Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
 };
 
 const MOST_REPS: i64 = 100;
@@ -346,6 +347,8 @@ async fn record(
     note: Option<String>,
 ) -> laravel::Result<Reply> {
     let performed_at = laravel::now().timestamp();
+    let today = day::of(performed_at, &member.time_zone)?;
+    let planned_day = PlannedDay::for_day(member.id, today).await?;
     let summary = format!(
         "Workout: {}",
         exercises
@@ -360,6 +363,7 @@ async fn record(
             user_id: member.id,
             message_id: Some(message_id),
             note: note.clone(),
+            planned_day_id: planned_day.as_ref().map(|planned| planned.id),
             performed_at,
         })
         .await?;
@@ -390,14 +394,31 @@ async fn record(
     })
     .await?;
 
+    let targets = match &planned_day {
+        Some(planned) => targets_of(member.id, planned).await?,
+        None => Vec::new(),
+    };
+    let planned = match &planned_day {
+        Some(planned) => Some(PlannedProgress {
+            name: planned.name.clone(),
+            total: targets.len(),
+            left: left_today(member, planned.id, today, &targets).await?,
+        }),
+        None => None,
+    };
+
     let card = WorkoutCard {
         activity_id: activity.id,
         workout_id: workout.id,
         time: day::clock(performed_at, &member.time_zone)?,
-        day: day::of(performed_at, &member.time_zone)?,
+        day: today,
         exercises: exercises
             .into_iter()
             .map(|(exercise, new, sets)| WorkoutCardExercise {
+                target: targets
+                    .iter()
+                    .find(|(id, _)| *id == Some(exercise.id))
+                    .map(|(_, target)| target.clone()),
                 exercise_id: exercise.id,
                 name: exercise.name,
                 new,
@@ -411,10 +432,53 @@ async fn record(
             })
             .collect(),
         note,
+        planned,
         undone: false,
     };
 
     Ok(Reply::new(text(&card)).card(Card::Workout(card)))
+}
+
+/// Each planned Exercise with the Member's Exercise it names, when they have logged one by that name.
+async fn targets_of(member_id: i64, planned: &DayOutline) -> laravel::Result<Vec<(Option<i64>, ExerciseTarget)>> {
+    let mut targets = Vec::with_capacity(planned.exercises.len());
+    for target in &planned.exercises {
+        let exercise = Exercise::find_by_name(member_id, &target.name).await?;
+        targets.push((exercise.map(|exercise| exercise.id), target.clone()));
+    }
+
+    Ok(targets)
+}
+
+/// The planned Exercises that no Workout on this Planned Day has done yet today, this one included.
+async fn left_today(
+    member: &User,
+    planned_day_id: i64,
+    today: civil::Date,
+    targets: &[(Option<i64>, ExerciseTarget)],
+) -> laravel::Result<Vec<ExerciseTarget>> {
+    let workout_ids: Vec<i64> = Workout::query()
+        .filter(Workout::user_id.eq(member.id))
+        .filter(Workout::planned_day_id.eq(planned_day_id))
+        .filter(Workout::performed_at.ge(day::starts_at(today, &member.time_zone)?))
+        .get()
+        .await?
+        .into_iter()
+        .map(|workout| workout.id)
+        .collect();
+    let done: Vec<i64> = WorkoutSet::query()
+        .filter(WorkoutSet::workout_id.is_in(workout_ids))
+        .get()
+        .await?
+        .into_iter()
+        .map(|set| set.exercise_id)
+        .collect();
+
+    Ok(targets
+        .iter()
+        .filter(|(id, _)| !id.is_some_and(|id| done.contains(&id)))
+        .map(|(_, target)| target.clone())
+        .collect())
 }
 
 fn text(card: &WorkoutCard) -> String {
@@ -435,6 +499,14 @@ fn text(card: &WorkoutCard) -> String {
         0 => {}
         1 => text.push_str(&format!(" {} is a new Exercise.", new[0])),
         _ => text.push_str(&format!(" {} are new Exercises.", sentence(&new))),
+    }
+
+    if let Some(planned) = &card.planned {
+        let left: Vec<String> = planned.left.iter().map(|target| target.name.clone()).collect();
+        match left.len() {
+            0 => text.push_str(&format!(" That's everything planned for {}.", planned.name)),
+            _ => text.push_str(&format!(" Still planned for {}: {}.", planned.name, sentence(&left))),
+        }
     }
 
     text

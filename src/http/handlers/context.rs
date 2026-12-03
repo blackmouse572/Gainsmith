@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{BodyStats, DailyTarget, Memory, User, WeighIn};
+use crate::models::{BodyStats, DailyTarget, Memory, PlanOutline, TrainingPlan, User, WeighIn};
 
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Context"));
@@ -17,12 +17,13 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
 }
 
 /// Everything the agent uses about the Member, as the Context page and the Thread's WorkPanel show it.
-/// The Training Plan and photos join once their tickets land.
+/// Photos join once their ticket lands.
 #[derive(Debug, Serialize)]
 pub struct Context {
     memories: Vec<Memory>,
     daily_target: Option<DailyTarget>,
     body: Option<Body>,
+    training_plan: Option<PlanOutline>,
 }
 
 impl Context {
@@ -31,6 +32,10 @@ impl Context {
             memories: Memory::of(member_id).await?,
             daily_target: DailyTarget::current(member_id).await?,
             body: Body::of(member_id).await?,
+            training_plan: match TrainingPlan::current(member_id).await? {
+                Some(plan) => Some(plan.outline().await?),
+                None => None,
+            },
         })
     }
 }

@@ -1,3 +1,4 @@
+import { PlanDays } from '@/components/plan/plan-days';
 import { Plus } from '@gravity-ui/icons';
 import { useState } from 'react';
 
@@ -52,7 +53,11 @@ export default function Context({ context }: { context: ContextData }) {
                             )}
                         </ContextSection>
                         <ContextSection title="Training Plan">
-                            <NoTrainingPlan />
+                            {context.training_plan ? (
+                                <PlanDays days={context.training_plan.days} />
+                            ) : (
+                                <NoTrainingPlan />
+                            )}
                         </ContextSection>
                     </div>
 

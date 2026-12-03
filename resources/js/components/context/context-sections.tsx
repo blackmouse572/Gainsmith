@@ -143,7 +143,7 @@ export function NoMemories() {
 export function NoTrainingPlan() {
     return (
         <EmptyPanel icon={CloudArrowUpIn} title="Add your Training Plan">
-            A photo of your PT's plan or a screenshot works. Send it in the Thread once plans are ready.
+            A photo of your PT's plan or a screenshot works. Send it in the Thread and confirm it there.
         </EmptyPanel>
     );
 }
