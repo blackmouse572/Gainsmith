@@ -12,3 +12,4 @@ pub mod session;
 pub mod settings;
 pub mod thread;
 pub mod training_plans;
+pub mod weekly_reviews;

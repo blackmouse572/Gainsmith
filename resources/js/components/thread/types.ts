@@ -56,6 +56,24 @@ export type ConfirmCardData = {
     state: 'pending' | 'confirmed' | 'cancelled';
 };
 
+export type WeeklyReviewCardData = {
+    type: 'weekly_review';
+    weekly_review_id: number;
+    kicker: string;
+    title: string;
+    status: 'on_track' | 'off_track' | 'too_early';
+    starts_on: string;
+    ends_on: string;
+    change_kg: number | null;
+    logged_days: number;
+    calories: Progress;
+    protein: Progress;
+    workouts: number;
+    planned_workouts: number | null;
+    proposal: { from: number; to: number } | null;
+    state: 'pending' | 'applied' | 'kept' | 'undone' | 'outdated';
+};
+
 export type PlanCardData = {
     type: 'plan';
     training_plan_id: number;
@@ -103,7 +121,8 @@ export type CardData =
     | PlannedDayCardData
     | CheckInCardData
     | ConfirmCardData
-    | FixAiKeyCardData;
+    | FixAiKeyCardData
+    | WeeklyReviewCardData;
 
 export type ThreadMessage = {
     id: number;

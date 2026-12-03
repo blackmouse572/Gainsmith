@@ -11,7 +11,7 @@ use crate::day;
 use crate::models::{
     Author, Card, CheckIn, CheckInCard, CheckInKind, DailyTarget, Message, Repeats, Status, User, WeighIn,
 };
-use crate::onboarding;
+use crate::{onboarding, weekly_review};
 
 /// The most Check-ins a Member gets in one Day.
 pub const MOST_PER_DAY: u64 = 3;
@@ -50,7 +50,7 @@ pub fn is_quiet(at: Timestamp, member: &User) -> laravel::Result<bool> {
     })
 }
 
-/// Runs every minute from the schedule: gives new Members their built-in Check-ins, then posts what is due.
+/// Runs every minute from the schedule: gives Members any built-in Check-ins they lack, then posts what is due.
 pub async fn post_due() -> laravel::Result<()> {
     add_built_ins_for_new_members().await?;
 
@@ -73,16 +73,19 @@ pub async fn post_due() -> laravel::Result<()> {
 }
 
 async fn add_built_ins_for_new_members() -> laravel::Result<()> {
-    let with_built_ins: Vec<i64> = CheckIn::query()
-        .filter(CheckIn::kind.eq(CheckInKind::WeighIn))
+    let built_ins: Vec<(i64, CheckInKind)> = CheckIn::query()
+        .filter(CheckIn::kind.ne(CheckInKind::Reminder))
         .get()
         .await?
         .into_iter()
-        .map(|check_in| check_in.user_id)
+        .map(|check_in| (check_in.user_id, check_in.kind))
         .collect();
 
     for member in User::query().get().await? {
-        if !with_built_ins.contains(&member.id) && onboarding::next_step(member.id).await?.is_none() {
+        let has_all = CheckInKind::BUILT_IN
+            .iter()
+            .all(|kind| built_ins.contains(&(member.id, *kind)));
+        if !has_all && onboarding::next_step(member.id).await?.is_none() {
             CheckIn::add_built_ins(&member).await?;
         }
     }
@@ -143,6 +146,9 @@ async fn is_needed(check_in: &CheckIn, member: &User, now: Timestamp) -> laravel
 }
 
 async fn post(check_in: &CheckIn, member: &User) -> laravel::Result<()> {
+    if check_in.kind == CheckInKind::WeeklyReview {
+        return weekly_review::post(member).await;
+    }
     supersede_unanswered(check_in, member.id).await?;
 
     let card = CheckInCard {
@@ -175,7 +181,7 @@ async fn text_of(check_in: &CheckIn, member: &User) -> laravel::Result<String> {
             ),
             None => "Anything you ate today that you haven't told me yet?".into(),
         },
-        CheckInKind::Reminder => check_in.text.clone().unwrap_or_default(),
+        CheckInKind::Reminder | CheckInKind::WeeklyReview => check_in.text.clone().unwrap_or_default(),
     })
 }
 

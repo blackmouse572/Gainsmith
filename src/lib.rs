@@ -16,5 +16,6 @@ pub mod routes;
 pub mod seeders;
 pub mod testing;
 pub mod today;
+pub mod weekly_review;
 
 pub use app::{configure, create};

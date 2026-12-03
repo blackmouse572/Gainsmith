@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::models::{CheckInKind, DayOutline, ExerciseTarget, FoodItem, Slot};
+use crate::models::{CheckInKind, DayOutline, ExerciseTarget, FoodItem, ReviewStatus, Slot, WeeklyReview};
 use crate::today::Progress;
 
 /// One message in a Member's Thread, from the Member or from the agent.
@@ -169,6 +169,7 @@ pub enum Card {
     CheckIn(CheckInCard),
     Confirm(ConfirmCard),
     FixAiKey(FixAiKeyCard),
+    WeeklyReview(WeeklyReviewCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -192,6 +193,7 @@ impl<'de> Deserialize<'de> for Card {
             "check_in" => serde_json::from_value(value).map(Card::CheckIn),
             "confirm" => serde_json::from_value(value).map(Card::Confirm),
             "fix_ai_key" => serde_json::from_value(value).map(Card::FixAiKey),
+            "weekly_review" => serde_json::from_value(value).map(Card::WeeklyReview),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -226,7 +228,8 @@ impl Card {
             | Card::PlannedDay(_)
             | Card::CheckIn(_)
             | Card::Confirm(_)
-            | Card::FixAiKey(_) => None,
+            | Card::FixAiKey(_)
+            | Card::WeeklyReview(_) => None,
         }
     }
 
@@ -242,7 +245,8 @@ impl Card {
             | Card::PlannedDay(_)
             | Card::CheckIn(_)
             | Card::Confirm(_)
-            | Card::FixAiKey(_) => {}
+            | Card::FixAiKey(_)
+            | Card::WeeklyReview(_) => {}
         }
     }
 }
@@ -426,4 +430,79 @@ pub struct FixAiKeyCard {
     /// The key works again and the message has been sent back to the agent.
     #[serde(default)]
     pub fixed: bool,
+}
+
+/// The Sunday look back at the Member's week. The numbers are fixed when it posts; `state` is read from the
+/// Weekly Review each time the Thread loads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WeeklyReviewCard {
+    pub weekly_review_id: i64,
+    /// "Weekly Review · Week 3".
+    pub kicker: String,
+    pub title: String,
+    pub status: ReviewStatus,
+    pub starts_on: civil::Date,
+    pub ends_on: civil::Date,
+    /// This week's average Weigh-in against last week's.
+    pub change_kg: Option<f64>,
+    /// Days with a Meal logged; the averages cover only these.
+    pub logged_days: i64,
+    pub calories: Progress,
+    pub protein: Progress,
+    pub workouts: i64,
+    pub planned_workouts: Option<i64>,
+    /// The Daily Target calories it proposes, from and to.
+    pub proposal: Option<TargetChange>,
+    #[serde(default)]
+    pub state: ProposalState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TargetChange {
+    pub from: i64,
+    pub to: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalState {
+    /// Nothing proposed, or waiting for Apply or Keep as is.
+    #[default]
+    Pending,
+    Applied,
+    Kept,
+    /// Applied, then undone from Activity.
+    Undone,
+    /// The Daily Target changed since, so this proposal no longer applies.
+    Outdated,
+}
+
+impl WeeklyReviewCard {
+    pub fn of(review: &WeeklyReview) -> Self {
+        Self {
+            weekly_review_id: review.id,
+            kicker: format!("Weekly Review · Week {}", review.week),
+            title: review.title(),
+            status: review.status,
+            starts_on: review.starts_on,
+            ends_on: review.ends_on,
+            change_kg: review.change_kg,
+            logged_days: review.logged_days,
+            calories: Progress {
+                eaten: review.average_calories,
+                target: review.target_calories,
+            },
+            protein: Progress {
+                eaten: review.average_protein_g,
+                target: review.target_protein_g,
+            },
+            workouts: review.workouts,
+            planned_workouts: review.planned_workouts,
+            proposal: review.proposed_calories.map(|to| TargetChange {
+                from: review.target_calories,
+                to,
+            }),
+            state: ProposalState::Pending,
+        }
+    }
 }

@@ -35,16 +35,18 @@ pub enum CheckInKind {
     WeighIn,
     Evening,
     Reminder,
+    WeeklyReview,
 }
 
 impl CheckInKind {
-    pub const BUILT_IN: [CheckInKind; 2] = [CheckInKind::WeighIn, CheckInKind::Evening];
+    pub const BUILT_IN: [CheckInKind; 3] = [CheckInKind::WeighIn, CheckInKind::Evening, CheckInKind::WeeklyReview];
 
     pub fn title(self) -> &'static str {
         match self {
             CheckInKind::WeighIn => "Weigh-in reminder",
             CheckInKind::Evening => "Evening check-in",
             CheckInKind::Reminder => "Reminder",
+            CheckInKind::WeeklyReview => "Weekly Review",
         }
     }
 
@@ -52,9 +54,17 @@ impl CheckInKind {
         match self {
             CheckInKind::WeighIn => civil::time(7, 0, 0, 0),
             CheckInKind::Evening | CheckInKind::Reminder => civil::time(21, 30, 0, 0),
+            CheckInKind::WeeklyReview => civil::time(20, 0, 0, 0),
         }
     }
+
+    /// The Weekly Review posts on Sundays; the other built-ins every day.
+    fn default_weekday(self) -> Option<i64> {
+        (self == CheckInKind::WeeklyReview).then_some(SUNDAY)
+    }
 }
+
+const SUNDAY: i64 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -94,7 +104,8 @@ impl CheckIn {
         Ok(check_ins)
     }
 
-    /// Adds the morning Weigh-in reminder and the evening Check-in, unless the Member has them already.
+    /// Adds the morning Weigh-in reminder, the evening Check-in and the Weekly Review, unless the Member has them
+    /// already.
     pub async fn add_built_ins(member: &User) -> laravel::Result<()> {
         let now = laravel::now().timestamp();
         let existing: Vec<CheckInKind> = Self::query()
@@ -110,17 +121,21 @@ impl CheckIn {
             .into_iter()
             .filter(|kind| !existing.contains(kind))
         {
-            let time = kind.default_time();
+            let (time, weekday) = (kind.default_time(), kind.default_weekday());
             create!(CheckIn {
                 user_id: member.id,
                 kind,
                 text: None::<String>,
                 time,
-                repeats: Repeats::Daily,
-                weekday: None::<i64>,
+                repeats: if weekday.is_some() {
+                    Repeats::Weekly
+                } else {
+                    Repeats::Daily
+                },
+                weekday,
                 enabled: true,
                 confirmed: true,
-                due_at: check_ins::next_after(time, None, now, &member.time_zone)?,
+                due_at: check_ins::next_after(time, weekday, now, &member.time_zone)?,
                 message_id: None::<i64>,
             })
             .await?;

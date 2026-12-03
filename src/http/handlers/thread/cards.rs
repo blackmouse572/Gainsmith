@@ -5,11 +5,13 @@ use laravel::time::civil;
 
 use crate::models::{
     Activity, Card, CheckIn, ConfirmState, FoodItem, FoodItemView, Message, PlanCardState, TrainingPlan, User,
+    WeeklyReview, WeeklyReviewCard,
 };
 use crate::today::Today;
+use crate::weekly_review;
 
 /// Brings Cards up to date with the Entries they show: undone Activity items, edited Food Items, the Day's totals,
-/// confirmed or cancelled Training Plans and Check-ins.
+/// confirmed or cancelled Training Plans and Check-ins, and applied or kept Weekly Review proposals.
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
@@ -41,7 +43,15 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         })
         .collect();
 
+    let review_ids: Vec<i64> = cards()
+        .filter_map(|card| match card {
+            Card::WeeklyReview(card) => Some(card.weekly_review_id),
+            _ => None,
+        })
+        .collect();
+
     let undone = undone_activities(activity_ids).await?;
+    let reviews = weekly_reviews(member.id, review_ids).await?;
     let check_ins = check_ins(check_in_ids).await?;
     let plans = plans(plan_ids).await?;
     let items = items_by_meal(meal_ids).await?;
@@ -82,6 +92,11 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                     None => ConfirmState::Cancelled,
                 };
             }
+            Card::WeeklyReview(card) => {
+                if let Some(review) = reviews.get(&card.weekly_review_id) {
+                    card.state = review.state;
+                }
+            }
             Card::WeighIn(_)
             | Card::Workout(_)
             | Card::Question(_)
@@ -93,6 +108,15 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
     }
 
     Ok(messages)
+}
+
+async fn weekly_reviews(member_id: i64, ids: Vec<i64>) -> laravel::Result<HashMap<i64, WeeklyReviewCard>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let reviews = WeeklyReview::query().filter(WeeklyReview::id.is_in(ids)).get().await?;
+
+    weekly_review::cards_of(member_id, &reviews).await
 }
 
 async fn check_ins(ids: Vec<i64>) -> laravel::Result<Vec<CheckIn>> {

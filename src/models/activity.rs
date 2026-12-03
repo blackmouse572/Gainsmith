@@ -29,4 +29,5 @@ pub enum Subject {
     WeighIn,
     Meal,
     Workout,
+    DailyTarget,
 }
