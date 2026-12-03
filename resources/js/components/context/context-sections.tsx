@@ -2,7 +2,10 @@ import { CloudArrowUpIn, Picture, Sparkles } from '@gravity-ui/icons';
 import NumberFlow from '@number-flow/react';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 
+import { ListRow } from '@/components/app/list-row';
 import { type Body, type DailyTarget, shortDate, targetMeta } from '@/components/context/types';
+import { PlanDays } from '@/components/plan/plan-days';
+import type { PlanOutline } from '@/components/plan/types';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -143,8 +146,23 @@ export function NoMemories() {
 export function NoTrainingPlan() {
     return (
         <EmptyPanel icon={CloudArrowUpIn} title="Add your Training Plan">
-            A photo of your PT's plan or a screenshot works. Send it in the Thread once plans are ready.
+            Paste your PT's plan in the Thread and confirm it there. We'll compare each Workout with it.
         </EmptyPanel>
+    );
+}
+
+/** The current Training Plan: its name and source, then its Planned Days. */
+export function TrainingPlanSection({ plan }: { plan: PlanOutline | null }) {
+    if (!plan) return <NoTrainingPlan />;
+
+    return (
+        <div className="flex flex-col gap-3">
+            <ListRow
+                title={`${plan.name} · ${plan.days.length} ${plan.days.length === 1 ? 'day' : 'days'} a week`}
+                meta={`${plan.source === 'photo' ? "Read from your PT's photo" : 'Read from your text'}. Send a new plan in the Thread to replace it.`}
+            />
+            <PlanDays days={plan.days} />
+        </div>
     );
 }
 

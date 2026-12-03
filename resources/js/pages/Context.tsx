@@ -7,7 +7,7 @@ import {
     DailyTargetRows,
     NoMemories,
     NoPhotos,
-    NoTrainingPlan,
+    TrainingPlanSection,
 } from '@/components/context/context-sections';
 import { type Editing, MemoryList } from '@/components/context/memory-list';
 import type { Context as ContextData } from '@/components/context/types';
@@ -52,7 +52,7 @@ export default function Context({ context }: { context: ContextData }) {
                             )}
                         </ContextSection>
                         <ContextSection title="Training Plan">
-                            <NoTrainingPlan />
+                            <TrainingPlanSection plan={context.training_plan} />
                         </ContextSection>
                     </div>
 

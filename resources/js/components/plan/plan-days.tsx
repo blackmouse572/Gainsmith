@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { SetRow, SetRows } from '@/components/plan/set-row';
-import { weekdayShort, type DayOutline } from '@/components/plan/types';
+import { SetRow, SetRows } from '@/components/cards/set-row';
+import { setsLabel, weekdayShort, type DayOutline } from '@/components/plan/types';
 
 /**
  * A plan's Planned Days: the first day open with its SetRows, the rest as one row each. `action` puts a
@@ -22,7 +22,7 @@ export function PlanDays({ days, action }: { days: DayOutline[]; action?: (day: 
                 </div>
                 <SetRows>
                     {first.exercises.map((exercise, index) => (
-                        <SetRow key={index} exercise={exercise} />
+                        <SetRow key={index} exercise={exercise.name} sets={setsLabel(exercise)} status="planned" />
                     ))}
                 </SetRows>
             </div>

@@ -1,3 +1,5 @@
+import type { PlanOutline } from '@/components/plan/types';
+
 export type MemorySource = 'onboarding' | 'thread' | 'context';
 
 export interface Memory {
@@ -30,6 +32,7 @@ export interface Context {
     memories: Memory[];
     daily_target: DailyTarget | null;
     body: Body | null;
+    training_plan: PlanOutline | null;
 }
 
 export const MEMORY_MAX_LENGTH = 140;

@@ -10,8 +10,8 @@ use super::{CONFIDENT, Failure, Reply};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, Exercise, Subject, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
-    WorkoutSet,
+    Activity, AiConnection, Card, DayOutline, Exercise, PlannedDay, PlannedProgress, Subject, User, Workout,
+    WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
 };
 
 const MOST_REPS: i64 = 100;
@@ -346,6 +346,7 @@ async fn record(
     note: Option<String>,
 ) -> laravel::Result<Reply> {
     let performed_at = laravel::now().timestamp();
+    let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
     let summary = format!(
         "Workout: {}",
         exercises
@@ -360,6 +361,7 @@ async fn record(
             user_id: member.id,
             message_id: Some(message_id),
             note: note.clone(),
+            planned_day_id: planned_day.as_ref().map(|planned_day| planned_day.id),
             performed_at,
         })
         .await?;
@@ -390,6 +392,10 @@ async fn record(
     })
     .await?;
 
+    let planned = match &planned_day {
+        Some(planned_day) => Some(progress(member.id, planned_day, &exercises).await?),
+        None => None,
+    };
     let card = WorkoutCard {
         activity_id: activity.id,
         workout_id: workout.id,
@@ -411,10 +417,37 @@ async fn record(
             })
             .collect(),
         note,
+        planned,
         undone: false,
     };
 
     Ok(Reply::new(text(&card)).card(Card::Workout(card)))
+}
+
+/// Matches the Planned Day's exercises to the logged ones through the Member's Exercise names and aliases.
+async fn progress(
+    member_id: i64,
+    planned_day: &DayOutline,
+    logged: &[(Exercise, bool, Vec<Set>)],
+) -> laravel::Result<PlannedProgress> {
+    let mut missed = Vec::new();
+    for target in &planned_day.exercises {
+        let exercise = Exercise::find_by_name(member_id, &target.name).await?;
+        let done = logged.iter().any(|(logged, _, _)| {
+            exercise.as_ref().is_some_and(|exercise| exercise.id == logged.id)
+                || logged.name.eq_ignore_ascii_case(target.name.trim())
+        });
+        if !done {
+            missed.push(target.clone());
+        }
+    }
+
+    Ok(PlannedProgress {
+        day_name: planned_day.name.clone(),
+        done: planned_day.exercises.len() - missed.len(),
+        total: planned_day.exercises.len(),
+        missed,
+    })
 }
 
 fn text(card: &WorkoutCard) -> String {
@@ -435,6 +468,13 @@ fn text(card: &WorkoutCard) -> String {
         0 => {}
         1 => text.push_str(&format!(" {} is a new Exercise.", new[0])),
         _ => text.push_str(&format!(" {} are new Exercises.", sentence(&new))),
+    }
+
+    if let Some(planned) = &card.planned {
+        text.push_str(&format!(
+            " That's {} of {} planned for {}.",
+            planned.done, planned.total, planned.day_name
+        ));
     }
 
     text

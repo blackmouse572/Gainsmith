@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::models::{DayOutline, FoodItem, Slot};
+use crate::models::{DayOutline, ExerciseTarget, FoodItem, Slot};
 use crate::today::Progress;
 
 /// One message in a Member's Thread, from the Member or from the agent.
@@ -215,8 +215,21 @@ pub struct WorkoutCard {
     pub day: civil::Date,
     pub exercises: Vec<WorkoutCardExercise>,
     pub note: Option<String>,
+    /// How the Workout compares with the Planned Day for its Day, when the Member has a Training Plan.
+    #[serde(default)]
+    pub planned: Option<PlannedProgress>,
     #[serde(default)]
     pub undone: bool,
+}
+
+/// Planned against done: which of the Planned Day's exercises the Workout covered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedProgress {
+    pub day_name: String,
+    pub done: usize,
+    pub total: usize,
+    /// Planned exercises the Workout left out, with their planned sets.
+    pub missed: Vec<ExerciseTarget>,
 }
 
 /// A Meal as it was logged. Pages refresh its Food Items from the Meal, so edits and Undo show.
