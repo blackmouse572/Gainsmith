@@ -32,6 +32,14 @@ export type QuestionCardData = {
     about_id: number;
 };
 
+export type FixAiKeyCardData = {
+    type: 'fix_ai_key';
+    title: string;
+    text: string;
+    message_id: number;
+    fixed: boolean;
+};
+
 export type CheckInCardData = {
     type: 'check_in';
     check_in_id: number;
@@ -93,7 +101,8 @@ export type CardData =
     | PlanCardData
     | PlannedDayCardData
     | CheckInCardData
-    | ConfirmCardData;
+    | ConfirmCardData
+    | FixAiKeyCardData;
 
 export type ThreadMessage = {
     id: number;

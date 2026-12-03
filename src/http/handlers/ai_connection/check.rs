@@ -4,10 +4,11 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::ai::AiClient;
+use crate::jobs::ProcessMessage;
 use crate::models::{AiConnection, User};
 use crate::onboarding::Step;
 
-/// Test connection: asks the provider whether the saved key still works.
+/// Test connection: asks the provider whether the saved key still works, and retries held messages when it does.
 pub async fn store(member: Authenticated<User>, ai: Inject<dyn AiClient>) -> laravel::Result<Redirect> {
     let Some(mut connection) = AiConnection::of(member.id).await? else {
         return Ok(Redirect::to(Step::AiConnection.path()));
@@ -20,6 +21,7 @@ pub async fn store(member: Authenticated<User>, ai: Inject<dyn AiClient>) -> lar
         checked_at: Some(laravel::now().timestamp())
     })
     .await?;
+    ProcessMessage::retry_awaiting_key(member.id).await?;
 
     Ok(Redirect::back())
 }
