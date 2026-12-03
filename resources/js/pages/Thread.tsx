@@ -7,10 +7,12 @@ import { FixKeyCard } from '@/components/cards/fix-key-card';
 import { ConfirmCard } from '@/components/cards/confirm-card';
 import { PlanCard } from '@/components/cards/plan-card';
 import { PlannedDayCard } from '@/components/cards/planned-day-card';
+import { SuggestionCard } from '@/components/cards/suggestion-card';
 import { MealCard } from '@/components/cards/meal-card';
 import { TodayCard } from '@/components/cards/today-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { WorkoutCard } from '@/components/cards/workout-card';
+import { Button } from '@/components/ui/button';
 import { ContextPanel } from '@/components/context/context-panel';
 import type { Context } from '@/components/context/types';
 import { CheckInMessage } from '@/components/thread/check-in-message';
@@ -26,7 +28,7 @@ import { liveUpdates } from '@/lib/echo';
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
 type Props = { messages: ThreadMessage[]; composer: ComposerInfo; context: Context };
-type Answer = { intent: Intent; about_id: number };
+type Answer = { intent: Intent; about_id?: number };
 
 export default function Thread({ messages, composer, context }: Props) {
     const clock = new Intl.DateTimeFormat('en-GB', {
@@ -108,7 +110,25 @@ export default function Thread({ messages, composer, context }: Props) {
                                             time={clock.format(new Date(message.created_at))}
                                         />
                                     ) : message.cards[0]?.type === 'check_in' ? (
-                                        <CheckInMessage kicker={message.cards[0].kicker} text={message.text} />
+                                        <CheckInMessage
+                                            kicker={message.cards[0].kicker}
+                                            text={message.text}
+                                            actions={
+                                                message.cards[0].kind === 'pace' &&
+                                                message === last && (
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={sending}
+                                                        onClick={() =>
+                                                            send('Suggest a snack', { intent: 'suggestion' })
+                                                        }
+                                                    >
+                                                        Suggest a snack
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     ) : (
                                         <>
                                             {message.text && (
@@ -122,6 +142,7 @@ export default function Thread({ messages, composer, context }: Props) {
                                                 <ThreadCard
                                                     key={index}
                                                     card={card}
+                                                    messageId={message.id}
                                                     fresh={!shownAtLoad.has(message.id)}
                                                     answerable={message === last && !sending}
                                                     onAnswer={send}
@@ -149,11 +170,13 @@ export default function Thread({ messages, composer, context }: Props) {
 
 function ThreadCard({
     card,
+    messageId,
     fresh,
     answerable,
     onAnswer,
 }: {
     card: CardData;
+    messageId: number;
     fresh: boolean;
     answerable: boolean;
     onAnswer: (text: string, answer: Answer) => void;
@@ -183,6 +206,8 @@ function ThreadCard({
             return <FixKeyCard card={card} />;
         case 'confirm':
             return <ConfirmCard card={card} />;
+        case 'suggestion':
+            return <SuggestionCard card={card} messageId={messageId} />;
         case 'check_in':
             return null;
         case 'remembered':

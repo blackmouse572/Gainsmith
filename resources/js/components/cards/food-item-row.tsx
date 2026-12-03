@@ -1,6 +1,6 @@
 import { Pencil } from '@gravity-ui/icons';
 import { useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 
 import type { FoodItem } from '@/components/thread/types';
 import { Button } from '@/components/ui/button';
@@ -28,18 +28,7 @@ export function FoodItemRow({
             {editing ? (
                 <EditFoodItem item={item} onDone={onDone} />
             ) : (
-                <div className="flex items-center gap-3 py-2 pr-2 pl-3">
-                    <div className="flex min-w-0 flex-1 flex-col gap-px">
-                        <span className="truncate text-sm font-medium">{item.name}</span>
-                        {item.amount && <span className="truncate text-xs text-muted-foreground">{item.amount}</span>}
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-px whitespace-nowrap tabular-nums">
-                        <span className="text-sm font-semibold">
-                            {number.format(item.calories)}
-                            <span className="text-xs font-normal text-muted-foreground"> kcal</span>
-                        </span>
-                        <span className="text-xs text-muted-foreground">{number.format(item.protein_g)} g protein</span>
-                    </div>
+                <FoodItemLine item={item}>
                     {editable && (
                         <Button
                             variant="outline"
@@ -51,9 +40,35 @@ export function FoodItemRow({
                             <Pencil className="size-3.5" />
                         </Button>
                     )}
-                </div>
+                </FoodItemLine>
             )}
         </li>
+    );
+}
+
+/** A Food Item's name, amount, kcal and protein, with an action at the end: Edit on a Meal, Log it on a Suggestion. */
+export function FoodItemLine({
+    item,
+    children,
+}: {
+    item: Pick<FoodItem, 'name' | 'amount' | 'calories' | 'protein_g'>;
+    children?: ReactNode;
+}) {
+    return (
+        <div className="flex items-center gap-3 py-2 pr-2 pl-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-px">
+                <span className="line-clamp-2 text-sm font-medium break-words">{item.name}</span>
+                {item.amount && <span className="truncate text-xs text-muted-foreground">{item.amount}</span>}
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-px whitespace-nowrap tabular-nums">
+                <span className="text-sm font-semibold">
+                    {number.format(item.calories)}
+                    <span className="text-xs font-normal text-muted-foreground"> kcal</span>
+                </span>
+                <span className="text-xs text-muted-foreground">{number.format(item.protein_g)} g protein</span>
+            </div>
+            {children}
+        </div>
     );
 }
 

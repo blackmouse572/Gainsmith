@@ -20,7 +20,7 @@ protein for that amount, using typical Vietnamese portions for Vietnamese dishes
 ate, reply with one short question instead of calling the tool.";
 
 /// The main model reads the Meal into Food Items; the Meal is saved at once, with a Meal Card and a Today Card.
-pub async fn log(
+pub(crate) async fn log(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
@@ -71,16 +71,44 @@ pub struct DraftItem {
 }
 
 async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result<Reply> {
+    let slot = draft.slot.as_deref().and_then(Slot::from_key);
+    let (meal, items, activity) = save(member, message_id, slot, &draft.items).await?;
+    let (day, eaten_at) = (meal.day, meal.eaten_at);
+
+    let today = Today::on(member, day).await?;
+    let calories: i64 = items.iter().map(|item| item.calories).sum();
+    let text = format!(
+        "Logged {} kcal. {} so far today, {}",
+        thousands(calories),
+        thousands(today.kcal.eaten),
+        lowercase_first(&today.summary())
+    );
+
+    Ok(Reply::new(text)
+        .card(Card::Meal(MealCard {
+            activity_id: activity.id,
+            meal_id: meal.id,
+            slot: meal.slot,
+            time: day::clock(eaten_at, &member.time_zone)?,
+            items: items.iter().map(FoodItemView::from).collect(),
+            undone: false,
+        }))
+        .card(today_card(&today)))
+}
+
+/// Saves a Meal eaten now with its Food Items and Activity item, in the slot given or the one the clock suggests.
+pub async fn save(
+    member: &User,
+    message_id: i64,
+    slot: Option<Slot>,
+    draft_items: &[DraftItem],
+) -> laravel::Result<(Meal, Vec<FoodItem>, Activity)> {
     let eaten_at = laravel::now().timestamp();
     let local = eaten_at.in_tz(&member.time_zone)?;
-    let slot = draft
-        .slot
-        .as_deref()
-        .and_then(Slot::from_key)
-        .unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
+    let slot = slot.unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
     let day = day::of(eaten_at, &member.time_zone)?;
 
-    let (meal, items, activity) = db::transaction(async |_tx| {
+    db::transaction(async |_tx| {
         let meal = create!(Meal {
             user_id: member.id,
             message_id: Some(message_id),
@@ -89,8 +117,8 @@ async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result
             day,
         })
         .await?;
-        let mut items = Vec::with_capacity(draft.items.len());
-        for item in &draft.items {
+        let mut items = Vec::with_capacity(draft_items.len());
+        for item in draft_items {
             items.push(
                 create!(FoodItem {
                     meal_id: meal.id,
@@ -113,27 +141,7 @@ async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result
 
         Ok((meal, items, activity))
     })
-    .await?;
-
-    let today = Today::on(member, day).await?;
-    let calories: i64 = items.iter().map(|item| item.calories).sum();
-    let text = format!(
-        "Logged {} kcal. {} so far today, {}",
-        thousands(calories),
-        thousands(today.kcal.eaten),
-        lowercase_first(&today.summary())
-    );
-
-    Ok(Reply::new(text)
-        .card(Card::Meal(MealCard {
-            activity_id: activity.id,
-            meal_id: meal.id,
-            slot,
-            time: day::clock(eaten_at, &member.time_zone)?,
-            items: items.iter().map(FoodItemView::from).collect(),
-            undone: false,
-        }))
-        .card(today_card(&today)))
+    .await
 }
 
 /// The Today Card for where the Member stands now.

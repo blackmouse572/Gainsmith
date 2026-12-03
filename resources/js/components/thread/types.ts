@@ -10,7 +10,8 @@ export type Intent =
     | 'small_talk'
     | 'training_plan'
     | 'planned_day'
-    | 'check_in';
+    | 'check_in'
+    | 'suggestion';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -43,7 +44,7 @@ export type FixAiKeyCardData = {
 export type CheckInCardData = {
     type: 'check_in';
     check_in_id: number;
-    kind: 'weigh_in' | 'evening' | 'reminder';
+    kind: 'weigh_in' | 'evening' | 'reminder' | 'pace';
     kicker: string;
     superseded: boolean;
 };
@@ -103,7 +104,8 @@ export type CardData =
     | PlannedDayCardData
     | CheckInCardData
     | ConfirmCardData
-    | FixAiKeyCardData;
+    | FixAiKeyCardData
+    | SuggestionCardData;
 
 export type ThreadMessage = {
     id: number;
@@ -146,4 +148,22 @@ export type TodayCardData = {
     day: string;
     kcal: Progress | null;
     protein: Progress | null;
+};
+
+export type SuggestedFood = {
+    name: string;
+    amount: string;
+    calories: number;
+    protein_g: number;
+    activity_id: number | null;
+    logged: boolean;
+};
+
+export type SuggestionCardData = {
+    type: 'suggestion';
+    slot: MealCardData['slot'];
+    time: string;
+    title: string;
+    why: string;
+    foods: SuggestedFood[];
 };
