@@ -1,6 +1,8 @@
 //! The agent pipeline (ADR 0002): plain matching first, then the decision model, a cascade to the main model
 //! when it is unsure, and one short question when both are.
 
+mod answer;
+mod data;
 pub mod live;
 mod weigh_in;
 
@@ -190,7 +192,8 @@ async fn act(
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
-        Intent::Question | Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
+        Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
+        Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }
 
