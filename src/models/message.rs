@@ -4,6 +4,9 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
+use crate::models::{FoodItem, Slot};
+use crate::today::Progress;
+
 /// One message in a Member's Thread, from the Member or from the agent.
 #[model]
 pub struct Message {
@@ -59,16 +62,18 @@ pub enum Intent {
     Meal,
     Workout,
     Correction,
+    Today,
     Question,
     SmallTalk,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 6] = [
+    pub const ALL: [Intent; 7] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
         Intent::Correction,
+        Intent::Today,
         Intent::Question,
         Intent::SmallTalk,
     ];
@@ -79,6 +84,7 @@ impl Intent {
             Intent::Meal => "meal",
             Intent::Workout => "workout",
             Intent::Correction => "correction",
+            Intent::Today => "today",
             Intent::Question => "question",
             Intent::SmallTalk => "small_talk",
         }
@@ -95,6 +101,7 @@ impl Intent {
             Intent::Meal => "The Member reports food or drink they had or are about to have.",
             Intent::Workout => "The Member reports exercises, sets or a training session.",
             Intent::Correction => "The Member wants to change, delete or undo something already logged.",
+            Intent::Today => "The Member asks how they are doing today or how much is left of their Daily Target.",
             Intent::Question => "The Member asks a question about food, training, progress or the app.",
             Intent::SmallTalk => "Greetings, thanks or chat that logs nothing.",
         }
@@ -107,6 +114,7 @@ impl Intent {
             Intent::Meal => "A meal",
             Intent::Workout => "A workout",
             Intent::Correction => "Fix a log",
+            Intent::Today => "How I'm doing",
             Intent::Question => "A question",
             Intent::SmallTalk => "Just chatting",
         }
@@ -118,6 +126,8 @@ impl Intent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Card {
     WeighIn(WeighInCard),
+    Meal(MealCard),
+    Today(TodayCard),
     Question(QuestionCard),
 }
 
@@ -132,6 +142,8 @@ impl<'de> Deserialize<'de> for Card {
 
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
+            "meal" => serde_json::from_value(value).map(Card::Meal),
+            "today" => serde_json::from_value(value).map(Card::Today),
             "question" => serde_json::from_value(value).map(Card::Question),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
@@ -151,6 +163,50 @@ pub struct WeighInCard {
     pub change_week: Option<f64>,
     #[serde(default)]
     pub undone: bool,
+}
+
+/// A Meal as it was logged. Pages refresh its Food Items from the Meal, so edits and Undo show.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MealCard {
+    pub activity_id: i64,
+    pub meal_id: i64,
+    pub slot: Slot,
+    /// "12:41" in the Member's time zone.
+    pub time: String,
+    pub items: Vec<FoodItemView>,
+    #[serde(default)]
+    pub undone: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FoodItemView {
+    pub id: i64,
+    pub name: String,
+    pub amount: String,
+    pub calories: i64,
+    pub protein_g: f64,
+}
+
+impl From<&FoodItem> for FoodItemView {
+    fn from(item: &FoodItem) -> Self {
+        Self {
+            id: item.id,
+            name: item.name.clone(),
+            amount: item.amount.clone(),
+            calories: item.calories,
+            protein_g: item.protein_g,
+        }
+    }
+}
+
+/// Where the Member stands on a Day. Pages fill in the current totals, so it always matches the Meals.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TodayCard {
+    pub day: civil::Date,
+    #[serde(default, skip_deserializing)]
+    pub kcal: Option<Progress>,
+    #[serde(default, skip_deserializing)]
+    pub protein: Option<Progress>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

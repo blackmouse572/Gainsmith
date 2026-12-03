@@ -2,12 +2,14 @@
 //! when it is unsure, and one short question when both are.
 
 pub mod live;
+mod meal;
 mod weigh_in;
 
 use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Decided, Decision, Generation};
 use crate::models::{AiConnection, Card, Intent, Message, QuestionCard, QuestionOption, User};
+use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
 pub const CONFIDENT: f64 = 0.75;
@@ -15,8 +17,8 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins so far; \
-logging meals and workouts is coming soon, so never claim you logged them.";
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins and meals; \
+logging workouts is coming soon, so never claim you logged one.";
 
 /// What the agent says back: text plus typed Cards, independent of the Channel that draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -183,10 +185,20 @@ async fn act(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => Ok(Reply::new("I can log weigh-ins so far. Logging meals is coming soon.")),
+        Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
         Intent::Workout => Ok(Reply::new(
-            "I can log weigh-ins so far. Logging workouts is coming soon.",
+            "I can log weigh-ins and meals so far. Logging workouts is coming soon.",
         )),
+        Intent::Today => {
+            let today = Today::of(member).await?;
+            Ok(Reply::new(format!(
+                "You've had {} kcal and {} g protein today. {}",
+                thousands(today.kcal.eaten),
+                today.protein.eaten,
+                today.summary()
+            ))
+            .card(meal::today_card(&today)))
+        }
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
@@ -220,7 +232,7 @@ async fn chat(
     Ok(Reply::new(reply.trim()))
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Ai(AiError),
     App(laravel::Error),
 }

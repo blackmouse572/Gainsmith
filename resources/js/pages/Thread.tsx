@@ -3,6 +3,8 @@ import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { MealCard } from '@/components/cards/meal-card';
+import { TodayCard } from '@/components/cards/today-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
@@ -30,7 +32,7 @@ export default function Thread({ messages, composer }: Props) {
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
-    const reload = useCallback(() => router.reload({ only: ['messages'] }), []);
+    const reload = useCallback(() => router.reload({ only: ['messages', 'today'] }), []);
     const append = useCallback(
         ({ message_id, text }: { message_id: number; text: string }) =>
             setStreamed((streams) => ({ ...streams, [message_id]: (streams[message_id] ?? '') + text })),
@@ -54,7 +56,7 @@ export default function Thread({ messages, composer }: Props) {
             { text, ...answer },
             {
                 preserveScroll: true,
-                only: ['messages'],
+                only: ['messages', 'today'],
                 onStart: () => {
                     setSending(true);
                     setError(undefined);
@@ -156,6 +158,10 @@ function ThreadCard({
     switch (card.type) {
         case 'weigh_in':
             return <WeighInCard card={card} fresh={fresh} />;
+        case 'meal':
+            return <MealCard card={card} fresh={fresh} />;
+        case 'today':
+            return <TodayCard card={card} fresh={fresh} />;
         case 'question':
             return (
                 <QuestionPrompt

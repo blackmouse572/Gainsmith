@@ -9,7 +9,9 @@ use crate::http::handlers::onboarding::{
 };
 use crate::http::handlers::settings::ai_providers;
 use crate::http::handlers::thread::messages;
-use crate::http::handlers::{activity, context, onboarding, progress, registration, session, settings, thread};
+use crate::http::handlers::{
+    activity, context, food_items, onboarding, progress, registration, session, settings, thread,
+};
 use crate::http::middleware::ensure_onboarded;
 
 pub fn routes(route: &mut Router) {
@@ -43,6 +45,7 @@ pub fn routes(route: &mut Router) {
             route.get("/", thread::show);
             route.post("/thread/messages", messages::store);
             route.post("/activity/{activity}/undo", undo::store);
+            route.put("/food-items/{food_item}", food_items::update);
             route.get("/progress", progress::show);
             route.get("/context", context::show);
             route.get("/activity", activity::index);
