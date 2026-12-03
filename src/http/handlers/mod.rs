@@ -13,3 +13,4 @@ pub mod settings;
 pub mod suggested_meals;
 pub mod thread;
 pub mod training_plans;
+pub mod weekly_reviews;

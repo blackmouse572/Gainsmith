@@ -10,6 +10,7 @@ import { PlannedDayCard } from '@/components/cards/planned-day-card';
 import { SuggestionCard } from '@/components/cards/suggestion-card';
 import { MealCard } from '@/components/cards/meal-card';
 import { TodayCard } from '@/components/cards/today-card';
+import { WeeklyReviewCard } from '@/components/cards/weekly-review-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { WorkoutCard } from '@/components/cards/workout-card';
 import { Button } from '@/components/ui/button';
@@ -275,6 +276,8 @@ function ThreadCard({
             return <FixKeyCard card={card} />;
         case 'confirm':
             return <ConfirmCard card={card} />;
+        case 'weekly_review':
+            return <WeeklyReviewCard card={card} />;
         case 'suggestion':
             return <SuggestionCard card={card} messageId={messageId} />;
         case 'check_in':

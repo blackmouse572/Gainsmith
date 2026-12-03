@@ -1,6 +1,8 @@
 import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { WeeklyReviews } from '@/components/progress/weekly-reviews';
+import type { WeeklyReviewCardData } from '@/components/thread/types';
 import { EatingChart } from '@/components/progress/eating-chart';
 import { PersonalRecords } from '@/components/progress/personal-records';
 import { StrengthChart } from '@/components/progress/strength-chart';
@@ -22,7 +24,13 @@ const ranges: { value: Range; label: string; span: string }[] = [
     { value: 'quarter', label: '3 months', span: 'in three months' },
 ];
 
-export default function Progress({ progress }: { progress: ProgressData }) {
+export default function Progress({
+    progress,
+    weekly_reviews,
+}: {
+    progress: ProgressData;
+    weekly_reviews: WeeklyReviewCardData[];
+}) {
     const { range, today, weight, eating, strength } = progress;
     const [chosen, setChosen] = useState<number>();
     const selected = strength.find((exercise) => exercise.id === chosen) ?? strength[0];
@@ -72,8 +80,8 @@ export default function Progress({ progress }: { progress: ProgressData }) {
                     <StrengthChart strength={strength} selected={selected} onSelect={setChosen} />
                 </div>
 
-                {/* Past Weekly Reviews (ticket 16) take the left column of this row once they exist. */}
-                <div className="grid gap-5 lg:grid-cols-2">
+                <div className="grid items-start gap-5 lg:grid-cols-2">
+                    <WeeklyReviews reviews={weekly_reviews} />
                     <PersonalRecords strength={strength} selected={selected?.id} onSelect={setChosen} />
                 </div>
             </div>

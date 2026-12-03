@@ -2,8 +2,6 @@
 //! the Member's quiet hours and at most three a Day. A Check-in that can't post when it is due never queues up:
 //! it moves on to its next time, and an unanswered one is replaced by the next of the same kind.
 
-use std::collections::HashMap;
-
 use laravel::db::Json;
 use laravel::model::{create, update};
 use laravel::time::{Dates, Timestamp, ToSpan, civil};
@@ -13,8 +11,8 @@ use crate::day;
 use crate::models::{
     Author, Card, CheckIn, CheckInCard, CheckInKind, DailyTarget, Message, Repeats, Status, User, WeighIn,
 };
-use crate::onboarding;
 use crate::today::{Today, round_to_ten};
+use crate::{onboarding, weekly_review};
 
 /// The most Check-ins a Member gets in one Day.
 pub const MOST_PER_DAY: u64 = 3;
@@ -53,7 +51,7 @@ pub fn is_quiet(at: Timestamp, member: &User) -> laravel::Result<bool> {
     })
 }
 
-/// Runs every minute from the schedule: gives new Members their built-in Check-ins, then posts what is due.
+/// Runs every minute from the schedule: gives Members any built-in Check-ins they lack, then posts what is due.
 pub async fn post_due() -> laravel::Result<()> {
     add_built_ins_for_new_members().await?;
 
@@ -77,17 +75,18 @@ pub async fn post_due() -> laravel::Result<()> {
 
 /// Built-ins only turn off, never go away, so a Member without all of them is new or predates one.
 async fn add_built_ins_for_new_members() -> laravel::Result<()> {
-    let mut built_ins: HashMap<i64, usize> = HashMap::new();
-    for check_in in CheckIn::query()
+    let built_ins: Vec<(i64, CheckInKind)> = CheckIn::query()
         .filter(CheckIn::kind.ne(CheckInKind::Reminder))
         .get()
         .await?
-    {
-        *built_ins.entry(check_in.user_id).or_default() += 1;
-    }
+        .into_iter()
+        .map(|check_in| (check_in.user_id, check_in.kind))
+        .collect();
 
     for member in User::query().get().await? {
-        let has_all = built_ins.get(&member.id).copied().unwrap_or(0) >= CheckInKind::BUILT_IN.len();
+        let has_all = CheckInKind::BUILT_IN
+            .iter()
+            .all(|kind| built_ins.contains(&(member.id, *kind)));
         if !has_all && onboarding::next_step(member.id).await?.is_none() {
             CheckIn::add_built_ins(&member).await?;
         }
@@ -147,11 +146,14 @@ async fn is_needed(check_in: &CheckIn, member: &User, now: Timestamp) -> laravel
             Ok(day::of(latest.weighed_at, &member.time_zone)? != day::of(now, &member.time_zone)?)
         }
         CheckInKind::Pace => Ok(Today::of(member).await?.pace_at(now, &member.time_zone)?.is_behind()),
-        CheckInKind::Evening | CheckInKind::Reminder => Ok(true),
+        CheckInKind::Evening | CheckInKind::Reminder | CheckInKind::WeeklyReview => Ok(true),
     }
 }
 
 async fn post(check_in: &CheckIn, member: &User) -> laravel::Result<()> {
+    if check_in.kind == CheckInKind::WeeklyReview {
+        return weekly_review::post(member).await;
+    }
     supersede_unanswered(check_in, member.id).await?;
 
     let card = CheckInCard {
@@ -184,7 +186,7 @@ async fn text_of(check_in: &CheckIn, member: &User) -> laravel::Result<String> {
             ),
             None => "Anything you ate today that you haven't told me yet?".into(),
         },
-        CheckInKind::Reminder => check_in.text.clone().unwrap_or_default(),
+        CheckInKind::Reminder | CheckInKind::WeeklyReview => check_in.text.clone().unwrap_or_default(),
         CheckInKind::Pace => {
             let now = laravel::now().timestamp();
             let today = Today::of(member).await?;

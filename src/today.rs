@@ -1,12 +1,12 @@
 //! Where a Member stands on a Day: calories and protein eaten against the Daily Target.
 
 use laravel::time::{Timestamp, civil};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::day;
 use crate::models::{DailyTarget, FoodItem, Meal, User};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     pub eaten: i64,
     pub target: i64,

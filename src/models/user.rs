@@ -21,6 +21,9 @@ pub struct User {
     pub quiet_from: civil::Time,
     #[default]
     pub quiet_until: civil::Time,
+    /// The Weekly Review may propose a new Daily Target.
+    #[default]
+    pub suggests_targets: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

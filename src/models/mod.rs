@@ -10,6 +10,7 @@ mod memory;
 mod message;
 mod training_plan;
 mod user;
+pub mod weekly_review;
 mod weigh_in;
 mod workout;
 
@@ -24,13 +25,15 @@ pub use meal::{FoodItem, Meal, Slot};
 pub use memory::{Memory, MemoryFactory, MemoryPolicy, MemorySource};
 pub use message::{
     Author, Card, CheckInCard, ConfirmCard, ConfirmState, FixAiKeyCard, FollowUpCard, FoodItemView, Intent, MealCard,
-    Message, PlanCard, PlanCardState, PlannedDayCard, PlannedProgress, QuestionCard, QuestionOption, RememberedCard,
-    Status, SuggestedFood, SuggestionCard, TodayCard, WeighInCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
+    Message, PlanCard, PlanCardState, PlannedDayCard, PlannedProgress, ProposalState, QuestionCard, QuestionOption,
+    RememberedCard, Status, SuggestedFood, SuggestionCard, TargetChange, TodayCard, WeeklyReviewCard, WeighInCard,
+    WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
 };
 pub use training_plan::{
     DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,
     TrainingPlan, weekday_name, weekday_of, weekday_short,
 };
 pub use user::{User, UserFactory};
+pub use weekly_review::{Proposal, ReviewStatus, WeeklyReview};
 pub use weigh_in::WeighIn;
 pub use workout::{Workout, WorkoutSet};

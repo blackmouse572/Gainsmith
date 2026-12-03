@@ -10,9 +10,10 @@ use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
     training_plan, training_plan_confirmation,
 };
-use crate::http::handlers::settings::{account, ai_providers, quiet_hours, targets};
+use crate::http::handlers::settings::{account, ai_providers, quiet_hours, target_suggestions, targets};
 use crate::http::handlers::thread::{messages, photos};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
+use crate::http::handlers::weekly_reviews::proposal;
 use crate::http::handlers::{
     activity, check_ins, context, exercises, food_items, memories, onboarding, progress, registration, session,
     settings, suggested_meals, thread,
@@ -83,9 +84,12 @@ pub fn routes(route: &mut Router) {
             route.get("/settings/account", account::show);
             route.get("/settings/targets", targets::show);
             route.put("/settings/quiet-hours", quiet_hours::update);
+            route.put("/settings/target-suggestions", target_suggestions::update);
             route.put("/check-ins/{check_in}", check_ins::update);
             route.delete("/check-ins/{check_in}", check_ins::destroy);
             route.post("/check-ins/{check_in}/confirmation", confirmation::store);
+            route.put("/weekly-reviews/{weekly_review}/proposal", proposal::update);
+            route.delete("/weekly-reviews/{weekly_review}/proposal", proposal::destroy);
         });
     });
 
