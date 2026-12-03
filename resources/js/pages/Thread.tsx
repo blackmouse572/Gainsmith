@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/app/empty-state';
 import { MealCard } from '@/components/cards/meal-card';
 import { TodayCard } from '@/components/cards/today-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
+import { WorkoutCard } from '@/components/cards/workout-card';
 import { ContextPanel } from '@/components/context/context-panel';
 import type { Context } from '@/components/context/types';
 import { Composer } from '@/components/thread/composer';
@@ -153,6 +154,8 @@ function ThreadCard({
     switch (card.type) {
         case 'weigh_in':
             return <WeighInCard card={card} fresh={fresh} />;
+        case 'workout':
+            return <WorkoutCard card={card} />;
         case 'meal':
             return <MealCard card={card} fresh={fresh} />;
         case 'today':

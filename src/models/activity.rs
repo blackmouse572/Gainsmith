@@ -28,4 +28,5 @@ impl Activity {
 pub enum Subject {
     WeighIn,
     Meal,
+    Workout,
 }

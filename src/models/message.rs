@@ -126,6 +126,7 @@ impl Intent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Card {
     WeighIn(WeighInCard),
+    Workout(WorkoutCard),
     Meal(MealCard),
     Today(TodayCard),
     Question(QuestionCard),
@@ -143,6 +144,7 @@ impl<'de> Deserialize<'de> for Card {
 
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
+            "workout" => serde_json::from_value(value).map(Card::Workout),
             "meal" => serde_json::from_value(value).map(Card::Meal),
             "today" => serde_json::from_value(value).map(Card::Today),
             "question" => serde_json::from_value(value).map(Card::Question),
@@ -167,6 +169,40 @@ pub struct WeighInCard {
     pub undone: bool,
 }
 
+impl Card {
+    /// The Activity item behind a Card that logged an Entry, so Undo can find it.
+    pub fn activity_id(&self) -> Option<i64> {
+        match self {
+            Card::WeighIn(card) => Some(card.activity_id),
+            Card::Workout(card) => Some(card.activity_id),
+            Card::Meal(card) => Some(card.activity_id),
+            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => None,
+        }
+    }
+
+    pub fn mark_undone(&mut self, undone: bool) {
+        match self {
+            Card::WeighIn(card) => card.undone = undone,
+            Card::Workout(card) => card.undone = undone,
+            Card::Meal(card) => card.undone = undone,
+            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => {}
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCard {
+    pub activity_id: i64,
+    pub workout_id: i64,
+    /// "18:20" in the Member's time zone.
+    pub time: String,
+    pub day: civil::Date,
+    pub exercises: Vec<WorkoutCardExercise>,
+    pub note: Option<String>,
+    #[serde(default)]
+    pub undone: bool,
+}
+
 /// A Meal as it was logged. Pages refresh its Food Items from the Meal, so edits and Undo show.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MealCard {
@@ -178,6 +214,21 @@ pub struct MealCard {
     pub items: Vec<FoodItemView>,
     #[serde(default)]
     pub undone: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCardExercise {
+    pub exercise_id: i64,
+    pub name: String,
+    /// The Exercise was created by this Workout.
+    pub new: bool,
+    pub sets: Vec<WorkoutCardSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCardSet {
+    pub weight_kg: Option<f64>,
+    pub reps: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

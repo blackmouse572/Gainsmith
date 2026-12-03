@@ -20,13 +20,32 @@ export type QuestionCardData = {
     about_id: number;
 };
 
+export type WorkoutSetData = { weight_kg: number | null; reps: number };
+
+export type WorkoutCardData = {
+    type: 'workout';
+    activity_id: number;
+    workout_id: number;
+    time: string;
+    day: string;
+    exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
+    note: string | null;
+    undone: boolean;
+};
+
 export type RememberedCardData = {
     type: 'remembered';
     memory_id: number;
     text: string;
 };
 
-export type CardData = WeighInCardData | MealCardData | TodayCardData | QuestionCardData | RememberedCardData;
+export type CardData =
+    | WeighInCardData
+    | WorkoutCardData
+    | MealCardData
+    | TodayCardData
+    | QuestionCardData
+    | RememberedCardData;
 
 export type ThreadMessage = {
     id: number;

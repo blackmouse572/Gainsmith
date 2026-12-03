@@ -7,6 +7,7 @@ pub mod live;
 mod meal;
 mod memory;
 mod weigh_in;
+mod workout;
 
 use laravel::stream::StreamExt;
 
@@ -20,8 +21,8 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins and meals; \
-logging workouts is coming soon, so never claim you logged one.";
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins, meals \
+and workouts.";
 
 const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
 and never suggest something they rule out:";
@@ -72,17 +73,22 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
         ));
     };
     let subject = subject_of(message).await?;
-    let bare = message.intent.is_none() && weigh_in::is_bare(&subject.text);
+    // Plain notation, like "62.3" or "bench 80x8x3", needs no model and never states a lasting fact.
+    let plain = match message.intent {
+        Some(_) => None,
+        None if weigh_in::is_bare(&subject.text) => Some(Intent::WeighIn),
+        None if workout::is_known(member.id, &subject.text).await? => Some(Intent::Workout),
+        None => None,
+    };
 
-    let intent = match message.intent {
-        Some(intent) => intent,
-        None if bare => Intent::WeighIn,
-        None => match classify(ai, &connection, &subject.text).await? {
+    let intent = match (message.intent, plain) {
+        (Some(intent), _) | (None, Some(intent)) => intent,
+        (None, None) => match classify(ai, &connection, &subject.text).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
         },
     };
-    let remembered = if bare {
+    let remembered = if plain.is_some() {
         Vec::new()
     } else {
         memory::remember(ai, &connection, member, &subject.text).await?
@@ -203,9 +209,7 @@ async fn act(
             )),
         },
         Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
-        Intent::Workout => Ok(Reply::new(
-            "I can log weigh-ins and meals so far. Logging workouts is coming soon.",
-        )),
+        Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
         Intent::Today => {
             let today = Today::of(member).await?;
             Ok(Reply::new(format!(

@@ -10,13 +10,7 @@ use crate::today::Today;
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
-    let activity_ids: Vec<i64> = cards()
-        .filter_map(|card| match card {
-            Card::WeighIn(card) => Some(card.activity_id),
-            Card::Meal(card) => Some(card.activity_id),
-            Card::Today(_) | Card::Question(_) | Card::Remembered(_) => None,
-        })
-        .collect();
+    let activity_ids: Vec<i64> = cards().filter_map(Card::activity_id).collect();
     let meal_ids: Vec<i64> = cards()
         .filter_map(|card| match card {
             Card::Meal(card) => Some(card.meal_id),
@@ -40,10 +34,11 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
     }
 
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
+        if let Some(activity_id) = card.activity_id() {
+            card.mark_undone(undone.contains(&activity_id));
+        }
         match card {
-            Card::WeighIn(card) => card.undone = undone.contains(&card.activity_id),
             Card::Meal(card) => {
-                card.undone = undone.contains(&card.activity_id);
                 if let Some(items) = items.get(&card.meal_id) {
                     card.items = items.iter().map(FoodItemView::from).collect();
                 }
@@ -53,7 +48,7 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                 card.kcal = Some(today.kcal);
                 card.protein = Some(today.protein);
             }
-            Card::Question(_) | Card::Remembered(_) => {}
+            Card::WeighIn(_) | Card::Workout(_) | Card::Question(_) | Card::Remembered(_) => {}
         }
     }
 
