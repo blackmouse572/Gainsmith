@@ -3,6 +3,7 @@ import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { ConfirmCard } from '@/components/cards/confirm-card';
 import { PlanCard } from '@/components/cards/plan-card';
 import { PlannedDayCard } from '@/components/cards/planned-day-card';
 import { MealCard } from '@/components/cards/meal-card';
@@ -11,6 +12,7 @@ import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { WorkoutCard } from '@/components/cards/workout-card';
 import { ContextPanel } from '@/components/context/context-panel';
 import type { Context } from '@/components/context/types';
+import { CheckInMessage } from '@/components/thread/check-in-message';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
@@ -104,6 +106,8 @@ export default function Thread({ messages, composer, context }: Props) {
                                             text={message.text}
                                             time={clock.format(new Date(message.created_at))}
                                         />
+                                    ) : message.cards[0]?.type === 'check_in' ? (
+                                        <CheckInMessage kicker={message.cards[0].kicker} text={message.text} />
                                     ) : (
                                         <>
                                             {message.text && (
@@ -174,6 +178,10 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'confirm':
+            return <ConfirmCard card={card} />;
+        case 'check_in':
+            return null;
         case 'remembered':
             return <RememberedNote>{card.text}</RememberedNote>;
     }

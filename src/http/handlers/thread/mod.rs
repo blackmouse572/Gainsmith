@@ -7,7 +7,7 @@ use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
 use crate::http::handlers::context::Context;
-use crate::models::{AiConnection, Message, User};
+use crate::models::{AiConnection, Card, Message, User};
 
 /// How many recent messages the Thread opens with.
 const RECENT: u64 = 50;
@@ -16,7 +16,12 @@ const RECENT: u64 = 50;
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Thread"));
 
-    let messages = cards::refresh(&member, Message::thread_of(member.id, RECENT).await?).await?;
+    let messages = Message::thread_of(member.id, RECENT)
+        .await?
+        .into_iter()
+        .filter(|message| !is_superseded(message))
+        .collect();
+    let messages = cards::refresh(&member, messages).await?;
     let composer = Composer {
         model: AiConnection::of(member.id)
             .await?
@@ -35,4 +40,12 @@ struct Composer {
     model: Option<String>,
     channel: String,
     time_zone: String,
+}
+
+/// A Check-in replaced by a newer one of the same kind before the Member answered leaves the Thread.
+fn is_superseded(message: &Message) -> bool {
+    message
+        .cards
+        .iter()
+        .any(|card| matches!(card, Card::CheckIn(card) if card.superseded))
 }
