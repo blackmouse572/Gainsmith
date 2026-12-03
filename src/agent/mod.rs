@@ -11,9 +11,11 @@ pub mod training_plan;
 mod weigh_in;
 mod workout;
 
+pub use memory::states_a_fact;
+
 use laravel::stream::StreamExt;
 
-use crate::ai::{self, AiClient, AiError, Chunk, Decided, Decision, Generation, Usage};
+use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Usage};
 use crate::models::{
     AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption, User,
 };
@@ -100,26 +102,26 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
         ));
     };
     let subject = subject_of(message).await?;
-    // Plain notation, like "62.3", "bench 80x8x3" or "what's today?", needs no model and never states a lasting fact.
     let plain = match message.intent {
         Some(_) => None,
-        None if weigh_in::is_bare(&subject.text) => Some(Intent::WeighIn),
-        None if training_plan::asks_for_today(&subject.text) => Some(Intent::PlannedDay),
-        None if workout::is_known(member.id, &subject.text).await? => Some(Intent::Workout),
-        None => None,
+        None => read_plainly(member.id, &subject.text).await?,
     };
 
     let intent = match (message.intent, plain) {
         (Some(intent), _) | (None, Some(intent)) => intent,
-        (None, None) => match classify(ai, &connection, message, &subject.text).await? {
-            Classified::Sure(intent) => intent,
-            Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
-        },
+        (None, None) => {
+            let reading = classify(ai, &Readers::of(&connection), &subject.text).await?;
+            spent(&connection, message, &reading.spent).await?;
+            match reading.value {
+                Classified::Sure(intent) => intent,
+                Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
+            }
+        }
     };
     let remembered = if plain.is_some() {
         Vec::new()
     } else {
-        memory::remember(ai, &connection, member, &subject.text).await?
+        memory::remember(ai, &connection, member, message, &subject.text).await?
     };
 
     let reply = act(ai, &connection, member, &subject, message.id, intent).await?;
@@ -141,53 +143,119 @@ async fn subject_of(message: &Message) -> laravel::Result<Message> {
     Ok(about.unwrap_or_else(|| message.clone()))
 }
 
-enum Classified {
+/// Reads plain notation, like "62.3", "bench 80x8x3" or "what's today?", which needs no model and never
+/// states a lasting fact.
+pub async fn read_plainly(member_id: i64, text: &str) -> laravel::Result<Option<Intent>> {
+    Ok(if weigh_in::is_bare(text) {
+        Some(Intent::WeighIn)
+    } else if training_plan::asks_for_today(text) {
+        Some(Intent::PlannedDay)
+    } else if workout::is_known(member_id, text).await? {
+        Some(Intent::Workout)
+    } else {
+        None
+    })
+}
+
+/// The keys and models that read a message: the decision model first, then the main model when it is unsure.
+#[derive(Clone, Debug)]
+pub struct Readers {
+    pub decision: Credentials,
+    pub decision_model: String,
+    pub main: Credentials,
+    pub main_model: String,
+}
+
+impl Readers {
+    pub fn of(connection: &AiConnection) -> Self {
+        Self {
+            decision: connection.decision_credentials(),
+            decision_model: connection.decision_model.clone().unwrap_or_default(),
+            main: connection.credentials(),
+            main_model: connection.main_model.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Without Jev the main model is also the decision model and reports its own confidence (ADR 0002),
+    /// so there is nothing to cascade to.
+    fn can_cascade(&self) -> bool {
+        self.main_model != self.decision_model
+    }
+}
+
+/// What reading a message concluded, whether it cascaded to the main model, and what each call spent.
+#[derive(Clone, Debug)]
+pub struct Reading<T> {
+    pub value: T,
+    pub cascaded: bool,
+    pub spent: Vec<Spent>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spent {
+    pub model: String,
+    pub usage: Usage,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Classified {
     Sure(Intent),
+    /// Neither model was confident: the likeliest intents, best first, to offer on a Question Card.
     Unsure(Vec<Intent>),
 }
 
-async fn classify(
+/// Which intent a message has, by the decision model and then the main model.
+pub async fn classify(ai: &dyn AiClient, readers: &Readers, text: &str) -> Result<Reading<Classified>, AiError> {
+    let reading = cascade(ai, readers, &intent_decision(text)).await?;
+    let value = match confident(reading.value.as_ref()) {
+        Some(intent) => Classified::Sure(intent),
+        None => Classified::Unsure(likely(reading.value.as_ref())),
+    };
+
+    Ok(Reading {
+        value,
+        cascaded: reading.cascaded,
+        spent: reading.spent,
+    })
+}
+
+/// Asks the decision model, and the main model when the first answer is below [`CONFIDENT`]. The value is
+/// the last answer given.
+async fn cascade(
     ai: &dyn AiClient,
-    connection: &AiConnection,
-    message: &Message,
-    text: &str,
-) -> Result<Classified, Failure> {
-    let decision_model = connection.decision_model.as_deref().unwrap_or_default();
-    let main_model = connection.main_model.as_deref().unwrap_or_default();
-    let decision = intent_decision(text);
-
-    // Without Jev the main model is also the decision model and reports its own confidence (ADR 0002),
-    // so there is nothing to cascade to.
-    let first = ai
-        .decide(&connection.decision_credentials(), decision_model, &decision)
-        .await?;
-    spent(
-        connection,
-        message,
-        decision_model,
-        first.as_ref().map(|decided| decided.usage),
-    )
-    .await?;
-    if let Some(intent) = confident(first.as_ref()) {
-        return Ok(Classified::Sure(intent));
-    }
-    if main_model == decision_model {
-        return Ok(Classified::Unsure(likely(first.as_ref())));
+    readers: &Readers,
+    decision: &Decision,
+) -> Result<Reading<Option<Decided>>, AiError> {
+    let first = ai.decide(&readers.decision, &readers.decision_model, decision).await?;
+    let mut reading = Reading {
+        spent: spending(&readers.decision_model, first.as_ref()),
+        value: first,
+        cascaded: false,
+    };
+    let sure = reading
+        .value
+        .as_ref()
+        .is_some_and(|decided| decided.confidence() >= CONFIDENT);
+    if sure || !readers.can_cascade() {
+        return Ok(reading);
     }
 
-    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
-    spent(
-        connection,
-        message,
-        main_model,
-        second.as_ref().map(|decided| decided.usage),
-    )
-    .await?;
-    if let Some(intent) = confident(second.as_ref()) {
-        return Ok(Classified::Sure(intent));
-    }
+    let second = ai.decide(&readers.main, &readers.main_model, decision).await?;
+    reading.spent.extend(spending(&readers.main_model, second.as_ref()));
+    reading.cascaded = true;
+    reading.value = second.or(reading.value);
 
-    Ok(Classified::Unsure(likely(second.as_ref().or(first.as_ref()))))
+    Ok(reading)
+}
+
+fn spending(model: &str, decided: Option<&Decided>) -> Vec<Spent> {
+    decided
+        .map(|decided| Spent {
+            model: model.to_owned(),
+            usage: decided.usage,
+        })
+        .into_iter()
+        .collect()
 }
 
 fn intent_decision(text: &str) -> Decision {
@@ -318,20 +386,20 @@ async fn chat(
     Ok(Reply::new(reply.trim()))
 }
 
-async fn spent(connection: &AiConnection, message: &Message, model: &str, usage: Option<Usage>) -> laravel::Result<()> {
-    let Some(usage) = usage else {
-        return Ok(());
-    };
+async fn spent(connection: &AiConnection, message: &Message, spent: &[Spent]) -> laravel::Result<()> {
+    for call in spent {
+        AiUsage::record(
+            message.user_id,
+            Some(message.id),
+            connection.provider,
+            &call.model,
+            Purpose::Message,
+            call.usage,
+        )
+        .await?;
+    }
 
-    AiUsage::record(
-        message.user_id,
-        Some(message.id),
-        connection.provider,
-        model,
-        Purpose::Message,
-        usage,
-    )
-    .await
+    Ok(())
 }
 
 fn coach(memories: &[Memory]) -> String {
@@ -352,7 +420,7 @@ fn with_memories(mut system: String, memories: &[Memory]) -> String {
     system
 }
 
-pub(crate) enum Failure {
+pub enum Failure {
     Ai(AiError),
     App(laravel::Error),
 }

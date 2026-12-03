@@ -4,9 +4,9 @@
 use laravel::model::create;
 use serde_json::json;
 
-use super::{CONFIDENT, Failure};
+use super::{CONFIDENT, Failure, Readers, Reading, cascade, spent};
 use crate::ai::{self, AiClient, AiError, Decision, Generation, Tool};
-use crate::models::{AiConnection, Memory, MemorySource, RememberedCard, User};
+use crate::models::{AiConnection, Memory, MemorySource, Message, RememberedCard, User};
 
 const REMEMBER: &str = "remember";
 
@@ -15,9 +15,12 @@ pub async fn remember(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
+    message: &Message,
     text: &str,
 ) -> Result<Vec<RememberedCard>, Failure> {
-    if !states_a_fact(ai, connection, text).await? {
+    let reading = states_a_fact(ai, &Readers::of(connection), text).await?;
+    spent(connection, message, &reading.spent).await?;
+    if !reading.value {
         return Ok(Vec::new());
     }
 
@@ -60,10 +63,8 @@ pub async fn remember(
         .collect())
 }
 
-/// Only a confident yes counts: a Memory is never a guess.
-async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<bool, AiError> {
-    let decision_model = connection.decision_model.as_deref().unwrap_or_default();
-    let main_model = connection.main_model.as_deref().unwrap_or_default();
+/// Whether the message states a lasting fact. Only a confident yes counts: a Memory is never a guess.
+pub async fn states_a_fact(ai: &dyn AiClient, readers: &Readers, text: &str) -> Result<Reading<bool>, AiError> {
     let decision = Decision::new("Does the Member's message state a lasting fact about themselves?")
         .context(text)
         .option(
@@ -75,19 +76,15 @@ async fn states_a_fact(ai: &dyn AiClient, connection: &AiConnection, text: &str)
             "A lasting fact the Member states: a food dislike or allergy, an injury, their schedule, \
              their budget, or an instruction from their PT.",
         );
+    let reading = cascade(ai, readers, &decision).await?;
 
-    let first = ai
-        .decide(&connection.decision_credentials(), decision_model, &decision)
-        .await?;
-    if let Some(decided) = first.filter(|decided| decided.confidence() >= CONFIDENT) {
-        return Ok(decided.choice == "memory");
-    }
-    if main_model == decision_model {
-        return Ok(false);
-    }
-
-    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
-    Ok(second.is_some_and(|decided| decided.confidence() >= CONFIDENT && decided.choice == "memory"))
+    Ok(Reading {
+        value: reading
+            .value
+            .is_some_and(|decided| decided.confidence() >= CONFIDENT && decided.choice == "memory"),
+        cascaded: reading.cascaded,
+        spent: reading.spent,
+    })
 }
 
 fn instructions(known: &[Memory]) -> String {

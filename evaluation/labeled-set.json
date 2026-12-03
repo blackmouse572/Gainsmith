@@ -1,0 +1,266 @@
+[
+    { "kind": "weigh_in", "language": "en", "intent": "weigh_in", "text": "weighed 62.4 this morning" },
+    { "kind": "weigh_in", "language": "en", "intent": "weigh_in", "text": "scale says 63.1kg after the bathroom" },
+    { "kind": "weigh_in", "language": "en", "intent": "weigh_in", "text": "I'm 61.8 today, finally moving up" },
+    { "kind": "weigh_in", "language": "en", "intent": "weigh_in", "text": "Morning weight: 62" },
+    { "kind": "weigh_in", "language": "vi", "intent": "weigh_in", "text": "sáng nay cân được 62,5 ký" },
+    { "kind": "weigh_in", "language": "vi", "intent": "weigh_in", "text": "hôm nay 63.2kg rồi" },
+    { "kind": "weigh_in", "language": "vi", "intent": "weigh_in", "text": "cân nặng sáng nay 61,9" },
+    { "kind": "weigh_in", "language": "vi", "intent": "weigh_in", "text": "lên được 64 ký rồi nè" },
+    { "kind": "weigh_in", "language": "mix", "intent": "weigh_in", "text": "sáng nay weigh 62.7kg" },
+    { "kind": "weigh_in", "language": "mix", "intent": "weigh_in", "text": "cân morning được 63 ký" },
+    { "kind": "weigh_in", "language": "mix", "intent": "weigh_in", "text": "weight hôm nay 62,2 nha" },
+    { "kind": "weigh_in", "language": "mix", "intent": "weigh_in", "text": "check cân: 61.6kg" },
+
+    { "kind": "meal", "language": "en", "intent": "meal", "text": "had 2 eggs and toast for breakfast" },
+    { "kind": "meal", "language": "en", "intent": "meal", "text": "chicken rice and a coke for lunch" },
+    { "kind": "meal", "language": "en", "intent": "meal", "text": "protein shake with a banana after the gym" },
+    { "kind": "meal", "language": "en", "intent": "meal", "text": "just ate a big bowl of oats with peanut butter" },
+    { "kind": "meal", "language": "en", "intent": "meal", "text": "dinner was salmon, rice and broccoli" },
+    { "kind": "meal", "language": "vi", "intent": "meal", "text": "sáng ăn một tô phở bò" },
+    { "kind": "meal", "language": "vi", "intent": "meal", "text": "trưa ăn cơm tấm sườn bì chả" },
+    { "kind": "meal", "language": "vi", "intent": "meal", "text": "vừa uống một ly sữa tươi với 2 cái bánh mì" },
+    { "kind": "meal", "language": "vi", "intent": "meal", "text": "tối nay ăn bún bò với 1 trứng" },
+    { "kind": "meal", "language": "vi", "intent": "meal", "text": "ăn xôi gà lúc 7 giờ" },
+    { "kind": "meal", "language": "mix", "intent": "meal", "text": "lunch ăn cơm gà xối mỡ" },
+    { "kind": "meal", "language": "mix", "intent": "meal", "text": "vừa uống whey 1 scoop với sữa" },
+    { "kind": "meal", "language": "mix", "intent": "meal", "text": "breakfast: bánh mì ốp la 2 trứng" },
+    { "kind": "meal", "language": "mix", "intent": "meal", "text": "snack 1 hộp sữa chua với granola" },
+
+    { "kind": "workout", "language": "en", "intent": "workout", "text": "bench press 60kg 3x8 today" },
+    { "kind": "workout", "language": "en", "intent": "workout", "text": "did legs: squats 5x5 at 80, leg press 3x12" },
+    { "kind": "workout", "language": "en", "intent": "workout", "text": "pull ups 4 sets of 6, rows 3x10 50kg" },
+    { "kind": "workout", "language": "en", "intent": "workout", "text": "finished push day, OHP 40kg 4x6" },
+    { "kind": "workout", "language": "vi", "intent": "workout", "text": "đẩy ngực 60 ký 3 hiệp 8 cái" },
+    {
+        "kind": "workout",
+        "language": "vi",
+        "intent": "workout",
+        "text": "hôm nay tập chân: gánh đùi 80kg 5 hiệp 5 lần"
+    },
+    { "kind": "workout", "language": "vi", "intent": "workout", "text": "kéo xà 4 hiệp mỗi hiệp 6 cái" },
+    { "kind": "workout", "language": "vi", "intent": "workout", "text": "tập lưng xong, kéo cáp 3x12 45kg" },
+    { "kind": "workout", "language": "mix", "intent": "workout", "text": "bench 3 sets 60kg nha" },
+    { "kind": "workout", "language": "mix", "intent": "workout", "text": "hôm nay deadlift 100kg 3x5, mệt xỉu" },
+    { "kind": "workout", "language": "mix", "intent": "workout", "text": "xong buổi pull: lat pulldown 3x10 50 ký" },
+    { "kind": "workout", "language": "mix", "intent": "workout", "text": "squat 80 ký 5x5, rồi leg curl 3x12" },
+
+    { "kind": "correction", "language": "en", "intent": "correction", "text": "oops that was 62.4 not 64.2" },
+    {
+        "kind": "correction",
+        "language": "en",
+        "intent": "correction",
+        "text": "delete the shake I logged, I didn't drink it"
+    },
+    { "kind": "correction", "language": "en", "intent": "correction", "text": "the bench was 3x10 not 3x8, fix it" },
+    { "kind": "correction", "language": "en", "intent": "correction", "text": "undo my last meal" },
+    {
+        "kind": "correction",
+        "language": "vi",
+        "intent": "correction",
+        "text": "nhầm rồi, cân là 62,4 chứ không phải 64,2"
+    },
+    { "kind": "correction", "language": "vi", "intent": "correction", "text": "xoá bữa phở hồi sáng giùm" },
+    { "kind": "correction", "language": "vi", "intent": "correction", "text": "sửa lại đẩy ngực là 65 ký nha" },
+    { "kind": "correction", "language": "vi", "intent": "correction", "text": "bỏ cái ly sữa lúc nãy đi, ghi nhầm" },
+    { "kind": "correction", "language": "mix", "intent": "correction", "text": "undo cái meal vừa log giùm" },
+    { "kind": "correction", "language": "mix", "intent": "correction", "text": "sửa lại weight hôm nay thành 62.8" },
+    { "kind": "correction", "language": "mix", "intent": "correction", "text": "delete bữa trưa đi, log nhầm ngày" },
+    { "kind": "correction", "language": "mix", "intent": "correction", "text": "bench là 3x10 nha, not 3x8" },
+
+    { "kind": "today", "language": "en", "intent": "today", "text": "how am I doing today?" },
+    { "kind": "today", "language": "en", "intent": "today", "text": "how many calories do I have left?" },
+    { "kind": "today", "language": "en", "intent": "today", "text": "how much protein have I had so far" },
+    { "kind": "today", "language": "vi", "intent": "today", "text": "hôm nay mình ăn đủ chưa?" },
+    { "kind": "today", "language": "vi", "intent": "today", "text": "còn bao nhiêu calo nữa?" },
+    { "kind": "today", "language": "vi", "intent": "today", "text": "tới giờ ăn được bao nhiêu đạm rồi" },
+    { "kind": "today", "language": "mix", "intent": "today", "text": "hôm nay còn thiếu bao nhiêu protein?" },
+    { "kind": "today", "language": "mix", "intent": "today", "text": "calories hôm nay sao rồi" },
+    { "kind": "today", "language": "mix", "intent": "today", "text": "check giùm target hôm nay đạt chưa" },
+
+    { "kind": "check_in", "language": "en", "intent": "check_in", "text": "remind me to weigh in tomorrow at 7" },
+    { "kind": "check_in", "language": "en", "intent": "check_in", "text": "ask me every evening if I ate enough" },
+    { "kind": "check_in", "language": "en", "intent": "check_in", "text": "ping me at 3pm to drink my shake" },
+    { "kind": "check_in", "language": "vi", "intent": "check_in", "text": "nhắc mình cân lúc 7 giờ sáng mai" },
+    { "kind": "check_in", "language": "vi", "intent": "check_in", "text": "mỗi tối hỏi mình đã ăn đủ chưa nha" },
+    { "kind": "check_in", "language": "vi", "intent": "check_in", "text": "3 giờ chiều nhắc mình uống sữa" },
+    { "kind": "check_in", "language": "mix", "intent": "check_in", "text": "remind mình uống whey lúc 4pm" },
+    { "kind": "check_in", "language": "mix", "intent": "check_in", "text": "mai 7am nhắc cân nha" },
+    {
+        "kind": "check_in",
+        "language": "mix",
+        "intent": "check_in",
+        "text": "set reminder ăn bữa phụ lúc 10 giờ mỗi ngày"
+    },
+
+    { "kind": "question", "language": "en", "intent": "question", "text": "is peanut butter good for bulking?" },
+    {
+        "kind": "question",
+        "language": "en",
+        "intent": "question",
+        "text": "how much did I weigh last week on average?"
+    },
+    { "kind": "question", "language": "en", "intent": "question", "text": "should I train when I'm sore?" },
+    { "kind": "question", "language": "en", "intent": "question", "text": "what's my best bench so far?" },
+    { "kind": "question", "language": "vi", "intent": "question", "text": "ăn chuối trước khi tập có tốt không?" },
+    { "kind": "question", "language": "vi", "intent": "question", "text": "tuần trước mình cân trung bình bao nhiêu?" },
+    { "kind": "question", "language": "vi", "intent": "question", "text": "tập ngực mấy buổi một tuần là đủ?" },
+    { "kind": "question", "language": "vi", "intent": "question", "text": "kỷ lục gánh đùi của mình là bao nhiêu?" },
+    { "kind": "question", "language": "mix", "intent": "question", "text": "whey có cần uống ngay sau tập không?" },
+    { "kind": "question", "language": "mix", "intent": "question", "text": "tháng này mình tăng được bao nhiêu kg?" },
+    { "kind": "question", "language": "mix", "intent": "question", "text": "creatine uống lúc nào là best?" },
+    { "kind": "question", "language": "mix", "intent": "question", "text": "PR bench của mình là bao nhiêu?" },
+
+    { "kind": "small_talk", "language": "en", "intent": "small_talk", "text": "good morning!" },
+    { "kind": "small_talk", "language": "en", "intent": "small_talk", "text": "thanks, that helps" },
+    { "kind": "small_talk", "language": "en", "intent": "small_talk", "text": "haha nice" },
+    { "kind": "small_talk", "language": "en", "intent": "small_talk", "text": "you're the best coach" },
+    { "kind": "small_talk", "language": "vi", "intent": "small_talk", "text": "chào buổi sáng" },
+    { "kind": "small_talk", "language": "vi", "intent": "small_talk", "text": "cảm ơn nha" },
+    { "kind": "small_talk", "language": "vi", "intent": "small_talk", "text": "hehe ok" },
+    { "kind": "small_talk", "language": "vi", "intent": "small_talk", "text": "hôm nay trời đẹp quá" },
+    { "kind": "small_talk", "language": "mix", "intent": "small_talk", "text": "thanks nha bro" },
+    { "kind": "small_talk", "language": "mix", "intent": "small_talk", "text": "good morning cả nhà" },
+    { "kind": "small_talk", "language": "mix", "intent": "small_talk", "text": "ok nice, cảm ơn" },
+    { "kind": "small_talk", "language": "mix", "intent": "small_talk", "text": "hello coach, hôm nay vui ghê" },
+
+    {
+        "kind": "training_plan",
+        "language": "en",
+        "intent": "training_plan",
+        "text": "my PT gave me a new plan: Mon push, Wed pull, Fri legs"
+    },
+    {
+        "kind": "training_plan",
+        "language": "en",
+        "intent": "training_plan",
+        "text": "can we change my plan to 4 days a week?"
+    },
+    {
+        "kind": "training_plan",
+        "language": "en",
+        "intent": "training_plan",
+        "text": "here's my new program from my trainer, day 1 chest and triceps, day 2 back and biceps, day 3 legs"
+    },
+    {
+        "kind": "training_plan",
+        "language": "vi",
+        "intent": "training_plan",
+        "text": "PT mới gửi lịch tập: thứ 2 ngực, thứ 4 lưng, thứ 6 chân"
+    },
+    {
+        "kind": "training_plan",
+        "language": "vi",
+        "intent": "training_plan",
+        "text": "đổi lịch tập sang 4 buổi một tuần được không"
+    },
+    {
+        "kind": "training_plan",
+        "language": "vi",
+        "intent": "training_plan",
+        "text": "đây là giáo án mới của mình, ngày 1 tập vai, ngày 2 tập chân"
+    },
+    {
+        "kind": "training_plan",
+        "language": "mix",
+        "intent": "training_plan",
+        "text": "PT gửi plan mới nè: Mon push, Wed pull, Fri legs"
+    },
+    {
+        "kind": "training_plan",
+        "language": "mix",
+        "intent": "training_plan",
+        "text": "update training plan giùm, giờ tập upper lower"
+    },
+    {
+        "kind": "training_plan",
+        "language": "mix",
+        "intent": "training_plan",
+        "text": "thay program mới, day 1 ngực, day 2 lưng"
+    },
+
+    { "kind": "planned_day", "language": "en", "intent": "planned_day", "text": "what's planned for today?" },
+    { "kind": "planned_day", "language": "en", "intent": "planned_day", "text": "what am I training on Friday?" },
+    { "kind": "planned_day", "language": "en", "intent": "planned_day", "text": "which exercises do I have tomorrow" },
+    { "kind": "planned_day", "language": "vi", "intent": "planned_day", "text": "hôm nay tập gì?" },
+    { "kind": "planned_day", "language": "vi", "intent": "planned_day", "text": "thứ 6 tập bài gì vậy" },
+    { "kind": "planned_day", "language": "vi", "intent": "planned_day", "text": "mai lịch tập có gì" },
+    { "kind": "planned_day", "language": "mix", "intent": "planned_day", "text": "hôm nay plan tập gì nhỉ" },
+    { "kind": "planned_day", "language": "mix", "intent": "planned_day", "text": "workout mai là gì vậy" },
+    { "kind": "planned_day", "language": "mix", "intent": "planned_day", "text": "Friday tập bài nào" },
+
+    { "kind": "memory", "language": "en", "intent": null, "memory": true, "text": "I'm allergic to shrimp" },
+    { "kind": "memory", "language": "en", "intent": null, "memory": true, "text": "I don't eat beef" },
+    {
+        "kind": "memory",
+        "language": "en",
+        "intent": null,
+        "memory": true,
+        "text": "my PT says no deadlifts until January"
+    },
+    {
+        "kind": "memory",
+        "language": "en",
+        "intent": null,
+        "memory": true,
+        "text": "I can only train after 6pm on weekdays"
+    },
+    { "kind": "memory", "language": "vi", "intent": null, "memory": true, "text": "mình bị dị ứng tôm" },
+    { "kind": "memory", "language": "vi", "intent": null, "memory": true, "text": "mình không ăn thịt bò" },
+    {
+        "kind": "memory",
+        "language": "vi",
+        "intent": null,
+        "memory": true,
+        "text": "PT dặn không tập deadlift tới tháng 1"
+    },
+    {
+        "kind": "memory",
+        "language": "vi",
+        "intent": null,
+        "memory": true,
+        "text": "mỗi ngày mình chỉ có 100 nghìn tiền ăn"
+    },
+    { "kind": "memory", "language": "mix", "intent": null, "memory": true, "text": "mình allergic với đậu phộng" },
+    {
+        "kind": "memory",
+        "language": "mix",
+        "intent": null,
+        "memory": true,
+        "text": "budget ăn uống tầm 3 triệu một tháng"
+    },
+    { "kind": "memory", "language": "mix", "intent": null, "memory": true, "text": "PT bảo no squat vì đau gối" },
+    {
+        "kind": "memory",
+        "language": "mix",
+        "intent": null,
+        "memory": true,
+        "text": "mình chỉ tập được buổi tối sau 7pm"
+    },
+
+    { "kind": "check_in_answer", "language": "en", "intent": "weigh_in", "text": "62.8" },
+    { "kind": "check_in_answer", "language": "en", "intent": "meal", "text": "yeah had a chicken wrap and a smoothie" },
+    { "kind": "check_in_answer", "language": "en", "intent": "workout", "text": "yes, did chest: bench 3x8 at 60" },
+    { "kind": "check_in_answer", "language": "en", "intent": "weigh_in", "text": "just weighed, 63.4 today" },
+    { "kind": "check_in_answer", "language": "vi", "intent": "weigh_in", "text": "rồi, sáng nay 62,6 ký" },
+    { "kind": "check_in_answer", "language": "vi", "intent": "meal", "text": "ăn rồi, cơm gà với canh" },
+    { "kind": "check_in_answer", "language": "vi", "intent": "workout", "text": "tập rồi, gánh đùi 5 hiệp 70 ký" },
+    { "kind": "check_in_answer", "language": "vi", "intent": "meal", "text": "uống rồi, một ly sữa" },
+    { "kind": "check_in_answer", "language": "mix", "intent": "weigh_in", "text": "done, cân 63.0 kg" },
+    { "kind": "check_in_answer", "language": "mix", "intent": "meal", "text": "ăn rồi nha, bún chả với 1 lon coke" },
+    { "kind": "check_in_answer", "language": "mix", "intent": "workout", "text": "yes tập rồi, row 3x10 50 ký" },
+    { "kind": "check_in_answer", "language": "mix", "intent": "meal", "text": "uống whey rồi, 1 scoop" },
+
+    { "kind": "unclear", "language": "en", "intent": "unclear", "text": "the usual" },
+    { "kind": "unclear", "language": "en", "intent": "unclear", "text": "same as yesterday" },
+    { "kind": "unclear", "language": "en", "intent": "unclear", "text": "200" },
+    { "kind": "unclear", "language": "en", "intent": "unclear", "text": "3 of them" },
+    { "kind": "unclear", "language": "vi", "intent": "unclear", "text": "như hôm qua" },
+    { "kind": "unclear", "language": "vi", "intent": "unclear", "text": "cái kia" },
+    { "kind": "unclear", "language": "vi", "intent": "unclear", "text": "3 cái" },
+    { "kind": "unclear", "language": "vi", "intent": "unclear", "text": "lại nữa" },
+    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "same như hôm qua" },
+    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "x2 nha" },
+    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "cái usual đó" },
+    { "kind": "unclear", "language": "mix", "intent": "unclear", "text": "again lần nữa" }
+]

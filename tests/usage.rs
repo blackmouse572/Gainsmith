@@ -66,7 +66,11 @@ async fn every_call_a_message_makes_records_its_tokens(app: Application) -> lara
         .get()
         .await?;
     let models: Vec<&str> = calls.iter().map(|call| call.model.as_str()).collect();
-    assert_eq!(models, [JEV, SONNET], "the decision, then the streamed reply");
+    assert_eq!(
+        models,
+        [JEV, JEV, SONNET],
+        "the intent decision, the Memory decision, then the streamed reply"
+    );
     for call in &calls {
         assert_eq!(call.message_id, Some(asked.id));
         assert_eq!((call.input_tokens, call.output_tokens), (800, 60));
