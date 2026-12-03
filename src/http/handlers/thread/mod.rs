@@ -5,7 +5,7 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use crate::models::{Activity, AiConnection, Card, Message, User};
+use crate::models::{Activity, AiConnection, Card, Message, PlanCardState, TrainingPlan, User};
 
 /// How many recent messages the Thread opens with.
 const RECENT: u64 = 50;
@@ -14,7 +14,7 @@ const RECENT: u64 = 50;
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Thread"));
 
-    let messages = with_undone_cards(Message::thread_of(member.id, RECENT).await?).await?;
+    let messages = with_live_cards(Message::thread_of(member.id, RECENT).await?).await?;
     let composer = Composer {
         model: AiConnection::of(member.id)
             .await?
@@ -33,31 +33,55 @@ struct Composer {
     time_zone: String,
 }
 
-/// Marks the Weigh-in Cards whose Activity item the Member has undone since.
-async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
-    let activity_ids: Vec<i64> = messages
-        .iter()
-        .flat_map(|message| message.cards.iter())
+/// Brings Cards up to date with what happened since they were sent: undone Weigh-ins, confirmed or cancelled plans.
+async fn with_live_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
+    let cards = || messages.iter().flat_map(|message| message.cards.iter());
+    let activity_ids: Vec<i64> = cards()
         .filter_map(|card| match card {
             Card::WeighIn(card) => Some(card.activity_id),
-            Card::Question(_) => None,
+            _ => None,
         })
         .collect();
-    if activity_ids.is_empty() {
-        return Ok(messages);
-    }
-
-    let undone: Vec<i64> = Activity::query()
-        .filter(Activity::id.is_in(activity_ids))
-        .filter(Activity::undone_at.is_not_null())
-        .get()
-        .await?
-        .into_iter()
-        .map(|activity| activity.id)
+    let plan_ids: Vec<i64> = cards()
+        .filter_map(|card| match card {
+            Card::Plan(card) => Some(card.training_plan_id),
+            _ => None,
+        })
         .collect();
+
+    let undone: Vec<i64> = if activity_ids.is_empty() {
+        Vec::new()
+    } else {
+        Activity::query()
+            .filter(Activity::id.is_in(activity_ids))
+            .filter(Activity::undone_at.is_not_null())
+            .get()
+            .await?
+            .into_iter()
+            .map(|activity| activity.id)
+            .collect()
+    };
+    let plans: Vec<TrainingPlan> = if plan_ids.is_empty() {
+        Vec::new()
+    } else {
+        TrainingPlan::query()
+            .filter(TrainingPlan::id.is_in(plan_ids))
+            .get()
+            .await?
+    };
+
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
-        if let Card::WeighIn(card) = card {
-            card.undone = undone.contains(&card.activity_id);
+        match card {
+            Card::WeighIn(card) => card.undone = undone.contains(&card.activity_id),
+            Card::Plan(card) => {
+                card.state = match plans.iter().find(|plan| plan.id == card.training_plan_id) {
+                    None => PlanCardState::Cancelled,
+                    Some(plan) if plan.replaced_at.is_some() => PlanCardState::Replaced,
+                    Some(plan) if plan.confirmed_at.is_some() => PlanCardState::Saved,
+                    Some(_) => PlanCardState::Pending,
+                }
+            }
+            Card::Question(_) | Card::PlannedDay(_) => {}
         }
     }
 

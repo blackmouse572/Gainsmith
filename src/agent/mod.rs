@@ -2,6 +2,7 @@
 //! when it is unsure, and one short question when both are.
 
 pub mod live;
+pub mod training_plan;
 mod weigh_in;
 
 use laravel::stream::StreamExt;
@@ -68,6 +69,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let intent = match message.intent {
         Some(intent) => intent,
         None if weigh_in::is_bare(&subject.text) => Intent::WeighIn,
+        None if training_plan::asks_for_today(&subject.text) => Intent::PlannedDay,
         None => match classify(ai, &connection, &subject.text).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
@@ -190,6 +192,8 @@ async fn act(
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
+        Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
+        Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question | Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }

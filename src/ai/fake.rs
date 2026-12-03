@@ -14,11 +14,24 @@ use super::{
 /// What the app asked the fake, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FakeCall {
-    Check { key: String },
-    Catalogue { key: String },
-    Decide { model: String, question: String },
-    Generate { model: String },
-    Stream { model: String },
+    Check {
+        key: String,
+    },
+    Catalogue {
+        key: String,
+    },
+    Decide {
+        model: String,
+        question: String,
+    },
+    /// `images` counts the photos sent with the messages.
+    Generate {
+        model: String,
+        images: usize,
+    },
+    Stream {
+        model: String,
+    },
 }
 
 #[derive(Default)]
@@ -159,10 +172,11 @@ impl AiClient for FakeAi {
         &self,
         credentials: &Credentials,
         model: &str,
-        _generation: &Generation,
+        generation: &Generation,
     ) -> Result<Generated, AiError> {
         self.record(FakeCall::Generate {
             model: model.to_owned(),
+            images: generation.messages.iter().map(|message| message.images.len()).sum(),
         });
         self.rejects(credentials)?;
 

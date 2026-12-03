@@ -8,16 +8,23 @@ use crate::models::{AiConnection, BodyStats, DailyTarget};
 pub enum Step {
     BodyStats,
     AiConnection,
+    TrainingPlan,
     DailyTarget,
 }
 
 impl Step {
-    pub const ALL: [Step; 3] = [Step::BodyStats, Step::AiConnection, Step::DailyTarget];
+    pub const ALL: [Step; 4] = [
+        Step::BodyStats,
+        Step::AiConnection,
+        Step::TrainingPlan,
+        Step::DailyTarget,
+    ];
 
     pub fn path(self) -> &'static str {
         match self {
             Step::BodyStats => "/onboarding/body",
             Step::AiConnection => "/onboarding/ai",
+            Step::TrainingPlan => "/onboarding/training-plan",
             Step::DailyTarget => "/onboarding/daily-target",
         }
     }
@@ -26,6 +33,7 @@ impl Step {
         match self {
             Step::BodyStats => "Body",
             Step::AiConnection => "Connect your AI",
+            Step::TrainingPlan => "Training Plan",
             Step::DailyTarget => "Daily Target",
         }
     }
@@ -52,6 +60,7 @@ pub struct Progress {
 }
 
 /// The first required step the Member hasn't finished, or `None` once the Thread is unlocked.
+/// The Training Plan is optional, so Connect your AI leads to it and this never does.
 pub async fn next_step(member_id: i64) -> laravel::Result<Option<Step>> {
     if BodyStats::of(member_id).await?.is_none() {
         return Ok(Some(Step::BodyStats));

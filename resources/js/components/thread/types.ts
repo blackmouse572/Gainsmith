@@ -1,4 +1,14 @@
-export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'question' | 'small_talk';
+import type { DayOutline } from '@/components/plan/types';
+
+export type Intent =
+    | 'weigh_in'
+    | 'meal'
+    | 'workout'
+    | 'correction'
+    | 'question'
+    | 'small_talk'
+    | 'training_plan'
+    | 'planned_day';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -20,7 +30,23 @@ export type QuestionCardData = {
     about_id: number;
 };
 
-export type CardData = WeighInCardData | QuestionCardData;
+export type PlanCardData = {
+    type: 'plan';
+    training_plan_id: number;
+    name: string;
+    replaces: string | null;
+    days: DayOutline[];
+    state: 'pending' | 'saved' | 'replaced' | 'cancelled';
+};
+
+export type PlannedDayCardData = {
+    type: 'planned_day';
+    day: string;
+    plan_name: string;
+    planned_day: DayOutline;
+};
+
+export type CardData = WeighInCardData | QuestionCardData | PlanCardData | PlannedDayCardData;
 
 export type ThreadMessage = {
     id: number;

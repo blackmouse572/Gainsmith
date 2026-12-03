@@ -4,6 +4,8 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
+use crate::models::DayOutline;
+
 /// One message in a Member's Thread, from the Member or from the agent.
 #[model]
 pub struct Message {
@@ -61,16 +63,20 @@ pub enum Intent {
     Correction,
     Question,
     SmallTalk,
+    TrainingPlan,
+    PlannedDay,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 6] = [
+    pub const ALL: [Intent; 8] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
         Intent::Correction,
         Intent::Question,
         Intent::SmallTalk,
+        Intent::TrainingPlan,
+        Intent::PlannedDay,
     ];
 
     pub fn key(self) -> &'static str {
@@ -81,6 +87,8 @@ impl Intent {
             Intent::Correction => "correction",
             Intent::Question => "question",
             Intent::SmallTalk => "small_talk",
+            Intent::TrainingPlan => "training_plan",
+            Intent::PlannedDay => "planned_day",
         }
     }
 
@@ -97,6 +105,10 @@ impl Intent {
             Intent::Correction => "The Member wants to change, delete or undo something already logged.",
             Intent::Question => "The Member asks a question about food, training, progress or the app.",
             Intent::SmallTalk => "Greetings, thanks or chat that logs nothing.",
+            Intent::TrainingPlan => {
+                "The Member shares a new Training Plan from their PT, or asks to replace or change their plan."
+            }
+            Intent::PlannedDay => "The Member asks what is planned for today or another day of their Training Plan.",
         }
     }
 
@@ -109,6 +121,8 @@ impl Intent {
             Intent::Correction => "Fix a log",
             Intent::Question => "A question",
             Intent::SmallTalk => "Just chatting",
+            Intent::TrainingPlan => "A new plan",
+            Intent::PlannedDay => "Today's plan",
         }
     }
 }
@@ -119,6 +133,8 @@ impl Intent {
 pub enum Card {
     WeighIn(WeighInCard),
     Question(QuestionCard),
+    Plan(PlanCard),
+    PlannedDay(PlannedDayCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -133,6 +149,8 @@ impl<'de> Deserialize<'de> for Card {
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
             "question" => serde_json::from_value(value).map(Card::Question),
+            "plan" => serde_json::from_value(value).map(Card::Plan),
+            "planned_day" => serde_json::from_value(value).map(Card::PlannedDay),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -166,4 +184,35 @@ pub struct QuestionCard {
 pub struct QuestionOption {
     pub label: String,
     pub intent: Intent,
+}
+
+/// A Training Plan read from the Member's message, waiting for Confirm before it replaces the current one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanCard {
+    pub training_plan_id: i64,
+    pub name: String,
+    /// "Replaces Push / Pull / Legs", when there is a plan to replace.
+    pub replaces: Option<String>,
+    pub days: Vec<DayOutline>,
+    /// Read from the database each time the Thread loads.
+    #[serde(default)]
+    pub state: PlanCardState,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanCardState {
+    #[default]
+    Pending,
+    Saved,
+    Replaced,
+    Cancelled,
+}
+
+/// The Planned Day for a Day, answering "What's today?".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedDayCard {
+    pub day: civil::Date,
+    pub plan_name: String,
+    pub planned_day: DayOutline,
 }

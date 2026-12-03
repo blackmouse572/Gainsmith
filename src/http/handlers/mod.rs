@@ -7,3 +7,4 @@ pub mod registration;
 pub mod session;
 pub mod settings;
 pub mod thread;
+pub mod training_plans;
