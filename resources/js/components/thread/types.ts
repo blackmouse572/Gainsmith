@@ -1,4 +1,4 @@
-export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'question' | 'small_talk';
+export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'today' | 'question' | 'small_talk';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -33,7 +33,19 @@ export type WorkoutCardData = {
     undone: boolean;
 };
 
-export type CardData = WeighInCardData | WorkoutCardData | QuestionCardData;
+export type RememberedCardData = {
+    type: 'remembered';
+    memory_id: number;
+    text: string;
+};
+
+export type CardData =
+    | WeighInCardData
+    | WorkoutCardData
+    | MealCardData
+    | TodayCardData
+    | QuestionCardData
+    | RememberedCardData;
 
 export type ThreadMessage = {
     id: number;
@@ -49,4 +61,31 @@ export type ComposerInfo = {
     model: string | null;
     channel: string;
     time_zone: string;
+};
+
+export type FoodItem = {
+    id: number;
+    name: string;
+    amount: string;
+    calories: number;
+    protein_g: number;
+};
+
+export type MealCardData = {
+    type: 'meal';
+    activity_id: number;
+    meal_id: number;
+    slot: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+    time: string;
+    items: FoodItem[];
+    undone: boolean;
+};
+
+export type Progress = { eaten: number; target: number };
+
+export type TodayCardData = {
+    type: 'today';
+    day: string;
+    kcal: Progress | null;
+    protein: Progress | null;
 };

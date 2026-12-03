@@ -129,8 +129,10 @@ async fn bench_bb_bench_and_day_nguc_resolve_to_one_exercise(app: Application) -
         &app,
         FakeAi::new()
             .decides("workout", 0.9)
+            .decides("nothing", 0.9)
             .decides(&same, 0.88)
             .decides("workout", 0.9)
+            .decides("nothing", 0.9)
             .decides(&same, 0.91),
     );
 
@@ -139,10 +141,10 @@ async fn bench_bb_bench_and_day_nguc_resolve_to_one_exercise(app: Application) -
 
     send(&app, &member, "BB bench 82.5x5").await;
     send(&app, &member, "đẩy ngực 80x8").await;
-    assert_eq!(decisions(&ai), 4);
+    assert_eq!(decisions(&ai), 6, "intent, Memory and Exercise for each");
 
     send(&app, &member, "Đẩy Ngực 85x3, bb bench 85x2").await;
-    assert_eq!(decisions(&ai), 4, "both names are aliases now");
+    assert_eq!(decisions(&ai), 6, "both names are aliases now");
 
     assert_eq!(exercise_names(&member).await?, ["Bench"]);
     assert_eq!(sets_of(&member).await?.len(), 7);
@@ -160,8 +162,10 @@ async fn a_new_exercise_is_created_when_nothing_matches(app: Application) -> lar
         &app,
         FakeAi::new()
             .decides("workout", 0.9)
+            .decides("nothing", 0.9)
             .decides("new", 0.95)
             .decides("workout", 0.9)
+            .decides("nothing", 0.9)
             .decides("exercise_1", 0.4)
             .refuses(),
     );
@@ -263,7 +267,13 @@ async fn undo_removes_the_workout_and_its_sets(app: Application) -> laravel::Res
 async fn merging_two_exercises_moves_every_set_to_the_survivor(app: Application) -> laravel::Result<()> {
     let member = onboarded_member().await?;
     let bench = Exercise::create_named(member.id, "Bench press").await?;
-    fake_ai(&app, FakeAi::new().decides("workout", 0.9).decides("new", 0.9));
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.9)
+            .decides("nothing", 0.9)
+            .decides("new", 0.9),
+    );
     send(&app, &member, "bench press 80x8x2").await;
     send(&app, &member, "BB bench 80x6x3").await;
     let bb_bench = Exercise::find_by_name(member.id, "bb bench").await?.unwrap();
