@@ -4,12 +4,15 @@ use laravel::prelude::*;
 
 use crate::http::handlers::activity::undo;
 use crate::http::handlers::ai_connection::{check, key, models};
+use crate::http::handlers::exercises::merge;
 use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, pt_target, target_adjustment,
 };
 use crate::http::handlers::settings::ai_providers;
 use crate::http::handlers::thread::messages;
-use crate::http::handlers::{activity, context, onboarding, progress, registration, session, settings, thread};
+use crate::http::handlers::{
+    activity, context, exercises, onboarding, progress, registration, session, settings, thread,
+};
 use crate::http::middleware::ensure_onboarded;
 
 pub fn routes(route: &mut Router) {
@@ -44,6 +47,9 @@ pub fn routes(route: &mut Router) {
             route.post("/thread/messages", messages::store);
             route.post("/activity/{activity}/undo", undo::store);
             route.get("/progress", progress::show);
+            route.get("/exercises", exercises::index);
+            route.put("/exercises/{exercise}", exercises::update);
+            route.post("/exercises/{exercise}/merge", merge::store);
             route.get("/context", context::show);
             route.get("/activity", activity::index);
             route.get("/settings", settings::show);

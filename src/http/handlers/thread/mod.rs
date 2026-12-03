@@ -33,15 +33,12 @@ struct Composer {
     time_zone: String,
 }
 
-/// Marks the Weigh-in Cards whose Activity item the Member has undone since.
+/// Marks the Cards whose Activity item the Member has undone since.
 async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let activity_ids: Vec<i64> = messages
         .iter()
         .flat_map(|message| message.cards.iter())
-        .filter_map(|card| match card {
-            Card::WeighIn(card) => Some(card.activity_id),
-            Card::Question(_) => None,
-        })
+        .filter_map(Card::activity_id)
         .collect();
     if activity_ids.is_empty() {
         return Ok(messages);
@@ -56,8 +53,8 @@ async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Me
         .map(|activity| activity.id)
         .collect();
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
-        if let Card::WeighIn(card) = card {
-            card.undone = undone.contains(&card.activity_id);
+        if let Some(activity_id) = card.activity_id() {
+            card.mark_undone(undone.contains(&activity_id));
         }
     }
 

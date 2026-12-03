@@ -20,7 +20,20 @@ export type QuestionCardData = {
     about_id: number;
 };
 
-export type CardData = WeighInCardData | QuestionCardData;
+export type WorkoutSetData = { weight_kg: number | null; reps: number };
+
+export type WorkoutCardData = {
+    type: 'workout';
+    activity_id: number;
+    workout_id: number;
+    time: string;
+    day: string;
+    exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
+    note: string | null;
+    undone: boolean;
+};
+
+export type CardData = WeighInCardData | WorkoutCardData | QuestionCardData;
 
 export type ThreadMessage = {
     id: number;

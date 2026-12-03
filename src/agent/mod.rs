@@ -3,6 +3,7 @@
 
 pub mod live;
 mod weigh_in;
+mod workout;
 
 use laravel::stream::StreamExt;
 
@@ -15,8 +16,8 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins so far; \
-logging meals and workouts is coming soon, so never claim you logged them.";
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins and workouts; \
+logging meals is coming soon, so never claim you logged one.";
 
 /// What the agent says back: text plus typed Cards, independent of the Channel that draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -68,6 +69,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let intent = match message.intent {
         Some(intent) => intent,
         None if weigh_in::is_bare(&subject.text) => Intent::WeighIn,
+        None if workout::is_known(member.id, &subject.text).await? => Intent::Workout,
         None => match classify(ai, &connection, &subject.text).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
@@ -183,10 +185,10 @@ async fn act(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => Ok(Reply::new("I can log weigh-ins so far. Logging meals is coming soon.")),
-        Intent::Workout => Ok(Reply::new(
-            "I can log weigh-ins so far. Logging workouts is coming soon.",
+        Intent::Meal => Ok(Reply::new(
+            "I can log weigh-ins and workouts so far. Logging meals is coming soon.",
         )),
+        Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),

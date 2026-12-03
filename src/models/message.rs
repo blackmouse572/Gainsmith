@@ -118,6 +118,7 @@ impl Intent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Card {
     WeighIn(WeighInCard),
+    Workout(WorkoutCard),
     Question(QuestionCard),
 }
 
@@ -132,6 +133,7 @@ impl<'de> Deserialize<'de> for Card {
 
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
+            "workout" => serde_json::from_value(value).map(Card::Workout),
             "question" => serde_json::from_value(value).map(Card::Question),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
@@ -151,6 +153,53 @@ pub struct WeighInCard {
     pub change_week: Option<f64>,
     #[serde(default)]
     pub undone: bool,
+}
+
+impl Card {
+    /// The Activity item behind a Card that logged an Entry, so Undo can find it.
+    pub fn activity_id(&self) -> Option<i64> {
+        match self {
+            Card::WeighIn(card) => Some(card.activity_id),
+            Card::Workout(card) => Some(card.activity_id),
+            Card::Question(_) => None,
+        }
+    }
+
+    pub fn mark_undone(&mut self, undone: bool) {
+        match self {
+            Card::WeighIn(card) => card.undone = undone,
+            Card::Workout(card) => card.undone = undone,
+            Card::Question(_) => {}
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCard {
+    pub activity_id: i64,
+    pub workout_id: i64,
+    /// "18:20" in the Member's time zone.
+    pub time: String,
+    pub day: civil::Date,
+    pub exercises: Vec<WorkoutCardExercise>,
+    pub note: Option<String>,
+    #[serde(default)]
+    pub undone: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCardExercise {
+    pub exercise_id: i64,
+    pub name: String,
+    /// The Exercise was created by this Workout.
+    pub new: bool,
+    pub sets: Vec<WorkoutCardSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkoutCardSet {
+    pub weight_kg: Option<f64>,
+    pub reps: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

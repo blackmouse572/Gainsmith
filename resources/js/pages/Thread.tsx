@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
+import { WorkoutCard } from '@/components/cards/workout-card';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
@@ -156,6 +157,8 @@ function ThreadCard({
     switch (card.type) {
         case 'weigh_in':
             return <WeighInCard card={card} fresh={fresh} />;
+        case 'workout':
+            return <WorkoutCard card={card} />;
         case 'question':
             return (
                 <QuestionPrompt

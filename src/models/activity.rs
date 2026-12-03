@@ -27,4 +27,5 @@ impl Activity {
 #[serde(rename_all = "snake_case")]
 pub enum Subject {
     WeighIn,
+    Workout,
 }
