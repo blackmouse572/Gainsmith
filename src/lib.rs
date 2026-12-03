@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod ai;
 mod app;
+pub mod check_ins;
 pub mod config;
 mod console;
 pub mod day;
@@ -14,5 +15,6 @@ pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod testing;
+pub mod today;
 
 pub use app::{configure, create};

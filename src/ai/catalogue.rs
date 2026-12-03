@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::{JEV, Provider};
+use super::{JEV, Provider, Usage};
 
 /// A model a provider offers. Prices are US dollars per 1M tokens, when the provider publishes them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -52,6 +52,14 @@ impl CatalogueModel {
     /// The main model reads meal photos and Training Plans and calls tools (ADR 0001).
     pub fn can_be_main(&self) -> bool {
         self.sees_photos && self.uses_tools && !self.decides_only
+    }
+
+    /// What a call cost at this model's published prices, unless the provider already said.
+    pub fn cost_of(&self, usage: &Usage) -> Option<f64> {
+        usage.cost.or_else(|| {
+            let per_token = |tokens: u64, price: Option<f64>| price.map(|price| tokens as f64 * price / 1e6);
+            Some(per_token(usage.input_tokens, self.input_price)? + per_token(usage.output_tokens, self.output_price)?)
+        })
     }
 
     pub fn jev() -> Self {

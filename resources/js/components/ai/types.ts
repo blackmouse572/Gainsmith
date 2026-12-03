@@ -16,6 +16,8 @@ export type ConnectionSummary = {
     decision_model: string | null;
     main_model: string | null;
     checked_at: string | null;
+    /** Set when a DeepSeek Member added an OpenRouter key so Jev makes the decisions. */
+    jev_key_last4: string | null;
 };
 
 /** What the Connect your AI step and the AI providers page receive. Never the key itself. */
@@ -23,6 +25,20 @@ export type ConnectionPage = {
     connection: ConnectionSummary | null;
     models: CatalogueModel[];
     catalogue_error: string | null;
+};
+
+export type UsagePurpose = 'message' | 'meal_photo' | 'check_in';
+
+/** This month's estimated spend on the Member's current provider, in US dollars. */
+export type MonthOfUsage = {
+    month: string;
+    provider: Provider;
+    cost: number;
+    cost_per_day: number;
+    tokens: number;
+    tokens_per_day: number;
+    lines: { purpose: UsagePurpose; count: number; cost: number }[];
+    partly_priced: boolean;
 };
 
 export const providers: Record<

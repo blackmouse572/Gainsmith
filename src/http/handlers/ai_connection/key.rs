@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::ai::{AiClient, Credentials, Provider, default_models};
+use crate::jobs::ProcessMessage;
 use crate::models::{AiConnection, User, last4};
 use crate::onboarding::Step;
 
@@ -16,7 +17,7 @@ pub struct ProviderKey {
     pub api_key: String,
 }
 
-/// Saves a new or replacement key, but only once the provider accepts it.
+/// Saves a new or replacement key, but only once the provider accepts it, then retries messages it held up.
 pub async fn update(
     member: Authenticated<User>,
     ai: Inject<dyn AiClient>,
@@ -50,6 +51,9 @@ pub async fn update(
                 decision_model,
                 main_model,
                 checked_at: Some(checked_at),
+                // The extra OpenRouter key only serves a DeepSeek connection.
+                jev_key: None::<String>,
+                jev_key_last4: None::<String>,
             })
             .await?;
         }
@@ -66,6 +70,7 @@ pub async fn update(
             .await?;
         }
     }
+    ProcessMessage::retry_awaiting_key(member.id).await?;
 
     Ok(Redirect::back())
 }

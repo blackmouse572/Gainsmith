@@ -53,11 +53,14 @@ async fn weigh_ins_of(member: &User) -> laravel::Result<Vec<f64>> {
         .collect())
 }
 
+/// The models asked what a message is about, in order.
 fn decisions(ai: &FakeAi) -> Vec<String> {
     ai.calls()
         .into_iter()
         .filter_map(|call| match call {
-            FakeCall::Decide { model, .. } => Some(model),
+            FakeCall::Decide { model, question, .. } if question == "What is the Member's message about?" => {
+                Some(model)
+            }
             _ => None,
         })
         .collect()
@@ -74,7 +77,7 @@ async fn a_bare_number_becomes_a_weigh_in_on_the_right_day(app: Application) -> 
     send(&app, &member, &text("62.3")).await;
 
     assert_eq!(weigh_ins_of(&member).await?, [58.5, 62.3]);
-    assert!(decisions(&ai).is_empty(), "plain matching needs no model");
+    assert!(ai.calls().is_empty(), "plain matching needs no model");
 
     let reply = reply_to("62.3").await?;
     assert_eq!(reply.author, Author::Agent);
@@ -247,24 +250,6 @@ async fn small_talk_streams_the_main_models_reply(app: Application) -> laravel::
         reply_to("good morning coach").await?.text,
         "Morning! Ready for breakfast?"
     );
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn a_provider_error_fails_the_message_with_the_reason(app: Application) -> laravel::Result<()> {
-    fake_ai(&app, FakeAi::new().rejecting("sk-or-v1-test-key-7f3a"));
-    let member = onboarded_member().await?;
-
-    send(&app, &member, &text("what should I eat tonight?")).await;
-
-    let asked = Message::first_where(Message::text.eq("what should I eat tonight?"))
-        .await?
-        .unwrap();
-    assert_eq!(asked.status, Status::Failed);
-    let reply = reply_to("what should I eat tonight?").await?;
-    assert_eq!(reply.status, Status::Failed);
-    assert!(reply.text.contains("rejected this key"), "{}", reply.text);
 
     Ok(())
 }

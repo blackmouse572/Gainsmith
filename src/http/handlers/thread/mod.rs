@@ -1,3 +1,4 @@
+mod cards;
 pub mod messages;
 
 use laravel::auth::Authenticated;
@@ -5,7 +6,8 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use crate::models::{Activity, AiConnection, Card, Message, User};
+use crate::http::handlers::context::Context;
+use crate::models::{AiConnection, Card, Message, User};
 
 /// How many recent messages the Thread opens with.
 const RECENT: u64 = 50;
@@ -14,7 +16,12 @@ const RECENT: u64 = 50;
 pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
     head::merge(Head::new().title("Thread"));
 
-    let messages = with_undone_cards(Message::thread_of(member.id, RECENT).await?).await?;
+    let messages = Message::thread_of(member.id, RECENT)
+        .await?
+        .into_iter()
+        .filter(|message| !is_superseded(message))
+        .collect();
+    let messages = with_fixed_key_cards(cards::refresh(&member, messages).await?).await?;
     let composer = Composer {
         model: AiConnection::of(member.id)
             .await?
@@ -23,7 +30,9 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
         time_zone: member.time_zone.clone(),
     };
 
-    Ok(inertia::render("Thread", props! { messages, composer }))
+    let context = Context::of(member.id).await?;
+
+    Ok(inertia::render("Thread", props! { messages, composer, context }))
 }
 
 #[derive(Serialize)]
@@ -33,31 +42,27 @@ struct Composer {
     time_zone: String,
 }
 
-/// Marks the Weigh-in Cards whose Activity item the Member has undone since.
-async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
-    let activity_ids: Vec<i64> = messages
+/// A Check-in replaced by a newer one of the same kind before the Member answered leaves the Thread.
+fn is_superseded(message: &Message) -> bool {
+    message
+        .cards
         .iter()
-        .flat_map(|message| message.cards.iter())
-        .filter_map(|card| match card {
-            Card::WeighIn(card) => Some(card.activity_id),
-            Card::Question(_) => None,
-        })
-        .collect();
-    if activity_ids.is_empty() {
-        return Ok(messages);
-    }
+        .any(|card| matches!(card, Card::CheckIn(card) if card.superseded))
+}
 
-    let undone: Vec<i64> = Activity::query()
-        .filter(Activity::id.is_in(activity_ids))
-        .filter(Activity::undone_at.is_not_null())
-        .get()
+/// Marks the Fix your AI key Cards whose message no longer waits for a key, because the Member fixed it.
+async fn with_fixed_key_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
+    let Some(member_id) = messages.first().map(|message| message.user_id) else {
+        return Ok(messages);
+    };
+    let waiting: Vec<i64> = Message::awaiting_key_of(member_id)
         .await?
         .into_iter()
-        .map(|activity| activity.id)
+        .map(|message| message.id)
         .collect();
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
-        if let Card::WeighIn(card) = card {
-            card.undone = undone.contains(&card.activity_id);
+        if let Card::FixAiKey(card) = card {
+            card.fixed = !waiting.contains(&card.message_id);
         }
     }
 
