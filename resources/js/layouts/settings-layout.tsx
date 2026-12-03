@@ -1,14 +1,15 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bell, PlugConnection } from '@gravity-ui/icons';
+import { Bell, PlugConnection, Person } from '@gravity-ui/icons';
 import type { ReactNode } from 'react';
 
 import { AppLayout } from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
 
-// Later tickets add Preferences, and Account and data.
+// A later ticket adds Preferences.
 const sections = [
     { group: 'You', items: [{ title: 'Targets and check-ins', href: '/settings/targets', icon: Bell }] },
     { group: 'Coach', items: [{ title: 'AI providers', href: '/settings/ai', icon: PlugConnection }] },
+    { group: 'Account', items: [{ title: 'Account and data', href: '/settings/account', icon: Person }] },
 ];
 
 /** Settings: a section list beside the open section, after the sectioned Settings design. */
