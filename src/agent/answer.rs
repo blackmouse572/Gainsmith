@@ -64,9 +64,10 @@ fn instructions(member: &User) -> laravel::Result<String> {
 The Member is asking about their own history. Today is {weekday} {today}; a Day runs from 4 AM to 4 AM. \
 Use the tools to look up every number you give, and never estimate, guess or invent one. \
 When a tool finds nothing, say plainly that there isn't enough logged to answer, and what to log. \
-The Member can't log {not_tracked} yet, so for questions about them say that logging them is coming soon. \
-Answer in one to three short sentences, in the language the Member wrote in, with weights in kg to one decimal.",
+Weigh-ins, Meals and Food Items, Workouts with their sets, and the Training Plan can all be looked up. \
+Turn words like \"yesterday\" or \"last week\" into Days counted back from today. \
+Answer in one to three short sentences, in the language the Member wrote in, with weights in kg to one decimal \
+and calories and protein as whole numbers.",
         weekday = today.strftime("%A"),
-        not_tracked = data::NOT_TRACKED,
     ))
 }

@@ -2,16 +2,13 @@ use laravel::time::civil;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{arguments, round1};
+use super::{MOST_LISTED, Range, arguments, range_parameters, round1};
 use crate::ai::{Tool, ToolCall};
 use crate::day;
 use crate::models::{User, WeighIn};
 
 const SUMMARY: &str = "weigh_ins";
 const NEAREST: &str = "weigh_in_near";
-
-/// Readings are listed one by one up to this many; longer ranges get the summary only.
-const MOST_READINGS: usize = 31;
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -21,13 +18,7 @@ pub fn tools() -> Vec<Tool> {
                 the lightest, heaviest, first and last reading, and the change from first to last. \
                 Leave out `from` or `to` to reach back to the first Weigh-in or up to today."
                 .into(),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "from": { "type": "string", "format": "date", "description": "First Day, YYYY-MM-DD." },
-                    "to": { "type": "string", "format": "date", "description": "Last Day, YYYY-MM-DD." },
-                },
-            }),
+            parameters: range_parameters(json!({}), &[]),
         },
         Tool {
             name: NEAREST.into(),
@@ -61,12 +52,6 @@ pub async fn look_up(member: &User, call: &ToolCall) -> laravel::Result<Option<V
     };
 
     Ok(Some(result))
-}
-
-#[derive(Deserialize)]
-struct Range {
-    from: Option<civil::Date>,
-    to: Option<civil::Date>,
 }
 
 #[derive(Deserialize)]
@@ -110,7 +95,7 @@ async fn summary(member: &User, range: Range) -> laravel::Result<Value> {
         "last": reading(last, tz)?,
         "change_kg": round1(last.weight_kg - first.weight_kg),
     });
-    if weigh_ins.len() <= MOST_READINGS {
+    if weigh_ins.len() <= MOST_LISTED {
         result["readings"] = weigh_ins
             .iter()
             .map(|weigh_in| reading(weigh_in, tz))
