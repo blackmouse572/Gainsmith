@@ -47,6 +47,7 @@ pub async fn store(
         amount: food.amount.clone(),
         calories: food.calories as f64,
         protein_g: food.protein_g,
+        low_confidence: false,
     };
     let (_, _, activity) = meal::save(&member, message.id, None, &[draft]).await?;
     food.activity_id = Some(activity.id);

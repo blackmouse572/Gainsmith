@@ -11,7 +11,7 @@ use crate::http::handlers::onboarding::{
     training_plan, training_plan_confirmation,
 };
 use crate::http::handlers::settings::{account, ai_providers, quiet_hours, targets};
-use crate::http::handlers::thread::messages;
+use crate::http::handlers::thread::{messages, photos};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::{
     activity, check_ins, context, exercises, food_items, memories, onboarding, progress, registration, session,
@@ -63,6 +63,7 @@ pub fn routes(route: &mut Router) {
         route.middleware(ensure_onboarded).group(|route| {
             route.get("/", thread::show);
             route.post("/thread/messages", messages::store);
+            route.get("/messages/{message}/photo", photos::show);
             route.post("/activity/{activity}/undo", undo::store);
             route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
             route.delete("/training-plans/{training_plan}", training_plans::destroy);

@@ -51,14 +51,21 @@ export function FoodItemLine({
     item,
     children,
 }: {
-    item: Pick<FoodItem, 'name' | 'amount' | 'calories' | 'protein_g'>;
+    item: Pick<FoodItem, 'name' | 'amount' | 'calories' | 'protein_g'> & { low_confidence?: boolean };
     children?: ReactNode;
 }) {
     return (
         <div className="flex items-center gap-3 py-2 pr-2 pl-3">
             <div className="flex min-w-0 flex-1 flex-col gap-px">
                 <span className="line-clamp-2 text-sm font-medium break-words">{item.name}</span>
-                {item.amount && <span className="truncate text-xs text-muted-foreground">{item.amount}</span>}
+                {(item.amount || item.low_confidence) && (
+                    <span className="truncate text-xs text-muted-foreground">
+                        {item.amount}
+                        {item.low_confidence && (
+                            <span className="text-warning">{item.amount ? ' · best guess' : 'Best guess'}</span>
+                        )}
+                    </span>
+                )}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-px whitespace-nowrap tabular-nums">
                 <span className="text-sm font-semibold">

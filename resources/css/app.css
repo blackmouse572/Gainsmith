@@ -26,6 +26,18 @@
             transform: translateY(8px) scale(0.985);
         }
     }
+
+    /* D3 PhotoMessage: a light crosses the photo every 1.6s while the app reads it. */
+    --animate-sweep: sweep 1.6s ease-in-out infinite;
+
+    @keyframes sweep {
+        from {
+            transform: translateX(-120%);
+        }
+        to {
+            transform: translateX(220%);
+        }
+    }
 }
 
 /* shadcn's Sidebar reads --sidebar-* variables; Doop has no sidebar tokens, so they map onto the page tokens... */

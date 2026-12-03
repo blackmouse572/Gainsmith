@@ -105,12 +105,22 @@ export type CardData =
     | CheckInCardData
     | ConfirmCardData
     | FixAiKeyCardData
-    | SuggestionCardData;
+    | SuggestionCardData
+    | FollowUpCardData;
+
+export type FollowUpCardData = {
+    type: 'follow_up';
+    meal_id: number;
+    question: string;
+    options: string[];
+    closed: boolean;
+};
 
 export type ThreadMessage = {
     id: number;
     author: 'member' | 'agent';
     text: string;
+    photo_path: string | null;
     status: 'pending' | 'done' | 'failed';
     reply_to_id: number | null;
     cards: CardData[];
@@ -129,6 +139,7 @@ export type FoodItem = {
     amount: string;
     calories: number;
     protein_g: number;
+    low_confidence: boolean;
 };
 
 export type MealCardData = {
@@ -138,6 +149,8 @@ export type MealCardData = {
     slot: 'breakfast' | 'lunch' | 'dinner' | 'snack';
     time: string;
     items: FoodItem[];
+    photo_url: string | null;
+    low_confidence: boolean;
     undone: boolean;
 };
 
