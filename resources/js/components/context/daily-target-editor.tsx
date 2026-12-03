@@ -17,8 +17,8 @@ export function undoTargetChange(target: DailyTarget) {
 }
 
 /**
- * Calories and protein side by side, saved together as a new Daily Target. Once the PT has set the numbers, an edit
- * stays the PT's; until then the Member can mark new numbers as their PT's. Used in Settings and on the Context page.
+ * Calories and protein side by side, saved together as a new Daily Target, marked as the PT's numbers or the
+ * Member's own. The coach can make the same change from the Thread. Used in Settings and on the Context page.
  */
 export function DailyTargetEditor({
     target,
@@ -71,24 +71,23 @@ export function DailyTargetEditor({
                         />
                     </div>
 
-                    {target.source !== 'pt' && (
-                        <label className="flex items-center justify-between gap-4 text-sm">
-                            <span className="flex flex-col gap-0.5">
-                                <span className="font-medium">These are my PT's numbers</span>
-                                <span className="text-xs text-muted-foreground">
-                                    The Weekly Review won't suggest changes to them.
-                                </span>
+                    <label className="flex items-center justify-between gap-4 text-sm">
+                        <span className="flex flex-col gap-0.5">
+                            <span className="font-medium">These are my PT's numbers</span>
+                            <span className="text-xs text-muted-foreground">
+                                {target.source === 'pt'
+                                    ? 'Switch off to use your own numbers instead.'
+                                    : "The Weekly Review won't suggest changes to them."}
                             </span>
-                            <Switch checked={fromPt} onCheckedChange={setFromPt} />
-                        </label>
-                    )}
+                        </span>
+                        <Switch checked={fromPt} onCheckedChange={setFromPt} />
+                    </label>
                     <input type="hidden" name="from_pt" value={fromPt ? 'true' : 'false'} />
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
-                            {target.source === 'pt'
-                                ? "Your PT's numbers. Changes apply from today and stay your PT's."
-                                : 'Changes apply from today. Earlier days keep the target they had.'}
+                            Changes apply from today. Earlier days keep the target they had. You can also ask the coach
+                            in the Thread.
                         </p>
                         <div className="ml-auto flex items-center gap-2">
                             {target.undo_activity_id !== null && !changed && (

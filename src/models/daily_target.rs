@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Action, Activity, BodyStats, Sex, Subject, WeighIn};
+use crate::models::{Action, Activity, BodyStats, Sex, Subject, WeeklyReview, WeighIn};
 use crate::today::thousands;
 
 /// Where a Daily Target came from. A PT's numbers take precedence over the others.
@@ -28,40 +28,32 @@ pub struct DailyTarget {
 }
 
 impl DailyTarget {
-    /// The PT's latest numbers if there are any, otherwise the latest target.
+    /// The newest target: the Member's or their PT's numbers, whichever they set last. Onboarding and the Weekly
+    /// Review never replace the PT's numbers on their own.
     pub async fn current(member_id: i64) -> laravel::Result<Option<Self>> {
-        let newest_first = || {
-            Self::query()
-                .filter(Self::user_id.eq(member_id))
-                .order_by(Self::id.desc())
-        };
-
-        if let Some(pt) = newest_first().filter(Self::source.eq(TargetSource::Pt)).first().await? {
-            return Ok(Some(pt));
-        }
-
-        newest_first().first().await
+        Self::query()
+            .filter(Self::user_id.eq(member_id))
+            .order_by(Self::id.desc())
+            .first()
+            .await
     }
 
-    /// The Member's own edit, from Settings or the Context page. It adds a new target rather than changing the
-    /// old one, so Undo brings the old one back and earlier Days keep the target they had. Once the PT has set the
-    /// numbers, an edit stays the PT's numbers: [`DailyTarget::current`] puts those first. Nothing is recorded
-    /// when nothing changed.
+    /// The Member's edit, from Settings, the Context page or the Thread (`message_id`). It adds a new target
+    /// rather than changing the old one, so Undo brings the old one back and earlier Days keep the target they had.
+    /// `source` is `Pt` for the PT's numbers and `Adjusted` for the Member's own. Nothing is recorded when nothing
+    /// changed.
     pub async fn edit(
         member_id: i64,
+        message_id: Option<i64>,
         calories: i64,
         protein_g: i64,
-        from_pt: bool,
+        source: TargetSource,
     ) -> laravel::Result<Option<Activity>> {
         let current = Self::current(member_id).await?;
-        let source = match &current {
-            Some(current) if current.source == TargetSource::Pt => TargetSource::Pt,
-            _ if from_pt => TargetSource::Pt,
-            _ => TargetSource::Adjusted,
-        };
         let unchanged = current.as_ref().is_some_and(|current| {
             (current.calories, current.protein_g) == (calories, protein_g)
-                && (current.source == source || source == TargetSource::Adjusted)
+                && (current.source == source
+                    || (source == TargetSource::Adjusted && current.source != TargetSource::Pt))
         });
         if unchanged {
             return Ok(None);
@@ -78,7 +70,7 @@ impl DailyTarget {
             .await?;
             create!(Activity {
                 user_id: member_id,
-                message_id: None::<i64>,
+                message_id,
                 subject_type: Subject::DailyTarget,
                 subject_id: target.id,
                 action: Action::Changed,
@@ -119,11 +111,15 @@ fn edit_summary(before: Option<&DailyTarget>, calories: i64, protein_g: i64, sou
     if before.protein_g != protein_g {
         changes.push(format!("{} → {protein_g} g protein", before.protein_g));
     }
-    let pt = source == TargetSource::Pt;
-    match (changes.is_empty(), pt) {
-        (true, _) => "Daily Target marked as your PT's numbers".to_owned(),
-        (false, true) => format!("Daily Target {}, your PT's numbers", changes.join(", ")),
-        (false, false) => format!("Daily Target {}", changes.join(", ")),
+    let note = match (before.source == TargetSource::Pt, source == TargetSource::Pt) {
+        (false, true) => Some("your PT's numbers"),
+        (true, false) => Some("your own numbers"),
+        _ => None,
+    };
+    match (changes.is_empty(), note) {
+        (true, Some(note)) => format!("Daily Target marked as {note}"),
+        (false, Some(note)) => format!("Daily Target {}, {note}", changes.join(", ")),
+        _ => format!("Daily Target {}", changes.join(", ")),
     }
 }
 
@@ -153,8 +149,15 @@ impl ShownTarget {
             protein_g: target.protein_g,
             source: target.source,
             created_at: target.created_at,
-            // Only the Weekly Review's Apply links a target change to a message.
-            from_weekly_review: change.as_ref().is_some_and(|change| change.message_id.is_some()),
+            from_weekly_review: match &change {
+                Some(change) => {
+                    WeeklyReview::query()
+                        .filter(WeeklyReview::activity_id.eq(change.id))
+                        .exists()
+                        .await?
+                }
+                None => false,
+            },
             undo_activity_id: change.map(|change| change.id),
             weight_kg: WeighIn::latest_of(member_id).await?.map(|weigh_in| weigh_in.weight_kg),
         }))

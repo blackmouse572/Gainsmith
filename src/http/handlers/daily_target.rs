@@ -1,7 +1,7 @@
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
 
-use crate::models::{DailyTarget, User};
+use crate::models::{DailyTarget, TargetSource, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -17,7 +17,12 @@ pub struct EditTarget {
 
 /// The Member edits their Daily Target in Settings or on the Context page. It shows in Activity, with Undo.
 pub async fn update(member: Authenticated<User>, Valid(edit): Valid<EditTarget>) -> laravel::Result<Redirect> {
-    DailyTarget::edit(member.id, edit.calories, edit.protein_g, edit.from_pt).await?;
+    let source = if edit.from_pt {
+        TargetSource::Pt
+    } else {
+        TargetSource::Adjusted
+    };
+    DailyTarget::edit(member.id, None, edit.calories, edit.protein_g, source).await?;
 
     Ok(Redirect::back())
 }

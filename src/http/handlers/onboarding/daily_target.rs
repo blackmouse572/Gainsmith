@@ -5,7 +5,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::onboarding;
+use crate::http::handlers::onboarding::{self, target_adjustment};
 use crate::models::{BodyStats, DailyTarget, Estimate, TargetSource, User, WeighIn};
 use crate::onboarding::Step;
 
@@ -64,13 +64,15 @@ pub async fn store(member: Authenticated<User>) -> laravel::Result<Redirect> {
         return Ok(Redirect::to(Step::BodyStats.path()));
     };
 
-    create!(DailyTarget {
-        user_id: member.id,
-        calories: plan.estimate.calories,
-        protein_g: plan.estimate.protein_g,
-        source: TargetSource::Calculated,
-    })
-    .await?;
+    if !target_adjustment::has_pt_numbers(member.id).await? {
+        create!(DailyTarget {
+            user_id: member.id,
+            calories: plan.estimate.calories,
+            protein_g: plan.estimate.protein_g,
+            source: TargetSource::Calculated,
+        })
+        .await?;
+    }
 
     onboarding::show(member).await
 }
