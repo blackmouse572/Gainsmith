@@ -1,0 +1,36 @@
+use laravel::auth::Authenticated;
+use laravel::model::update;
+use laravel::prelude::*;
+
+use crate::models::{Activity, Subject, User, WeighIn};
+
+/// Undo on a Card: removes the Entry and keeps the Activity item, marked undone.
+pub async fn store(member: Authenticated<User>, mut activity: Activity) -> laravel::Result<Redirect> {
+    if activity.user_id != member.id {
+        laravel::abort!(404);
+    }
+    if activity.is_undone() {
+        return Ok(Redirect::back());
+    }
+
+    laravel::db::transaction(async |_tx| {
+        match activity.subject_type {
+            Subject::WeighIn => {
+                WeighIn::query()
+                    .filter(WeighIn::id.eq(activity.subject_id))
+                    .filter(WeighIn::user_id.eq(member.id))
+                    .delete()
+                    .await?;
+            }
+        }
+        update!(activity {
+            undone_at: Some(laravel::now().timestamp())
+        })
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(Redirect::back())
+}

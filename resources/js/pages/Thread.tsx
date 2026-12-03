@@ -1,11 +1,71 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
+import { WeighInCard } from '@/components/cards/weigh-in-card';
+import { Composer } from '@/components/thread/composer';
+import { MessageBubble } from '@/components/thread/message-bubble';
+import { QuestionPrompt } from '@/components/thread/question-prompt';
+import { StreamingText } from '@/components/thread/streaming-text';
+import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
+import { liveUpdates } from '@/lib/echo';
 
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
-export default function Thread() {
+type Props = { messages: ThreadMessage[]; composer: ComposerInfo };
+type Answer = { intent: Intent; about_id: number };
+
+export default function Thread({ messages, composer }: Props) {
+    const clock = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: composer.time_zone,
+    });
+    const [sending, setSending] = useState(false);
+    const [error, setError] = useState<string>();
+    const [streamed, setStreamed] = useState<Record<number, string>>({});
+    const end = useRef<HTMLDivElement>(null);
+    const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
+
+    const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
+    const reload = useCallback(() => router.reload({ only: ['messages'] }), []);
+    const append = useCallback(
+        ({ message_id, text }: { message_id: number; text: string }) =>
+            setStreamed((streams) => ({ ...streams, [message_id]: (streams[message_id] ?? '') + text })),
+        [],
+    );
+
+    // Broadcasts carry the reply as it is written; polling is the safety net when they can't reach the page...
+    useEffect(() => {
+        if (!working) return;
+        const timer = setInterval(reload, liveUpdates ? 5000 : 1200);
+        return () => clearInterval(timer);
+    }, [working, reload]);
+
+    useEffect(() => {
+        end.current?.scrollIntoView({ block: 'end' });
+    }, [messages.length, streamed]);
+
+    const send = (text: string, answer?: Answer) =>
+        router.post(
+            '/thread/messages',
+            { text, ...answer },
+            {
+                preserveScroll: true,
+                only: ['messages'],
+                onStart: () => {
+                    setSending(true);
+                    setError(undefined);
+                },
+                onError: (errors) => setError(errors.text),
+                onFinish: () => setSending(false),
+            },
+        );
+
+    const last = messages.at(-1);
+
     return (
         <AppLayout
             title="Thread"
@@ -23,12 +83,101 @@ export default function Thread() {
                 ),
             }}
         >
-            <div className="flex min-h-full items-center justify-center">
-                <EmptyState title="What did you eat, lift or weigh?">
-                    Tell me in your own words, in English or Vietnamese. I'll log it and keep you on pace for your Daily
-                    Target.
-                </EmptyState>
+            {liveUpdates && <LiveThread channel={composer.channel} onDelta={append} onUpdated={reload} />}
+
+            <div className="flex h-full flex-col">
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                    {messages.length === 0 ? (
+                        <div className="flex min-h-full items-center justify-center">
+                            <EmptyState title="What did you eat, lift or weigh?">
+                                Tell me in your own words, in English or Vietnamese. I'll log it and keep you on pace
+                                for your Daily Target.
+                            </EmptyState>
+                        </div>
+                    ) : (
+                        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
+                            {messages.map((message) => (
+                                <Fragment key={message.id}>
+                                    {message.author === 'member' ? (
+                                        <MessageBubble
+                                            from="member"
+                                            text={message.text}
+                                            time={clock.format(new Date(message.created_at))}
+                                        />
+                                    ) : (
+                                        <>
+                                            {message.text && (
+                                                <MessageBubble
+                                                    from="app"
+                                                    text={message.text}
+                                                    failed={message.status === 'failed'}
+                                                />
+                                            )}
+                                            {message.cards.map((card, index) => (
+                                                <ThreadCard
+                                                    key={index}
+                                                    card={card}
+                                                    fresh={!shownAtLoad.has(message.id)}
+                                                    answerable={message === last && !sending}
+                                                    onAnswer={send}
+                                                />
+                                            ))}
+                                        </>
+                                    )}
+                                    {message.author === 'member' && message.status === 'pending' && (
+                                        <StreamingText status="Working on it…" text={streamed[message.id] ?? ''} />
+                                    )}
+                                </Fragment>
+                            ))}
+                            <div ref={end} />
+                        </div>
+                    )}
+                </div>
+
+                <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+                    <Composer model={composer.model} sending={sending} error={error} onSend={(text) => send(text)} />
+                </div>
             </div>
         </AppLayout>
     );
+}
+
+function ThreadCard({
+    card,
+    fresh,
+    answerable,
+    onAnswer,
+}: {
+    card: CardData;
+    fresh: boolean;
+    answerable: boolean;
+    onAnswer: (text: string, answer: Answer) => void;
+}) {
+    switch (card.type) {
+        case 'weigh_in':
+            return <WeighInCard card={card} fresh={fresh} />;
+        case 'question':
+            return (
+                <QuestionPrompt
+                    card={card}
+                    answerable={answerable}
+                    onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
+                />
+            );
+    }
+}
+
+function LiveThread({
+    channel,
+    onDelta,
+    onUpdated,
+}: {
+    channel: string;
+    onDelta: (event: { message_id: number; text: string }) => void;
+    onUpdated: () => void;
+}) {
+    useEcho<{ message_id: number; text: string }>(channel, '.reply.delta', onDelta);
+    useEcho(channel, '.thread.updated', onUpdated);
+
+    return null;
 }
