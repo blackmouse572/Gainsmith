@@ -1,14 +1,20 @@
 //! The agent pipeline (ADR 0002): plain matching first, then the decision model, a cascade to the main model
 //! when it is unsure, and one short question when both are.
 
+mod answer;
+mod data;
 pub mod live;
+mod meal;
+mod memory;
 pub mod training_plan;
 mod weigh_in;
+mod workout;
 
 use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Decided, Decision, Generation};
-use crate::models::{AiConnection, Card, Intent, Message, QuestionCard, QuestionOption, User};
+use crate::models::{AiConnection, Card, Intent, Memory, Message, QuestionCard, QuestionOption, User};
+use crate::today::{Today, thousands};
 
 /// The lowest probability the agent acts on without asking.
 pub const CONFIDENT: f64 = 0.75;
@@ -16,8 +22,11 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins so far; \
-logging meals and workouts is coming soon, so never claim you logged them.";
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins, meals \
+and workouts.";
+
+const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
+and never suggest something they rule out:";
 
 /// What the agent says back: text plus typed Cards, independent of the Channel that draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,18 +74,31 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
         ));
     };
     let subject = subject_of(message).await?;
+    // Plain notation, like "62.3", "bench 80x8x3" or "what's today?", needs no model and never states a lasting fact.
+    let plain = match message.intent {
+        Some(_) => None,
+        None if weigh_in::is_bare(&subject.text) => Some(Intent::WeighIn),
+        None if training_plan::asks_for_today(&subject.text) => Some(Intent::PlannedDay),
+        None if workout::is_known(member.id, &subject.text).await? => Some(Intent::Workout),
+        None => None,
+    };
 
-    let intent = match message.intent {
-        Some(intent) => intent,
-        None if weigh_in::is_bare(&subject.text) => Intent::WeighIn,
-        None if training_plan::asks_for_today(&subject.text) => Intent::PlannedDay,
-        None => match classify(ai, &connection, &subject.text).await? {
+    let intent = match (message.intent, plain) {
+        (Some(intent), _) | (None, Some(intent)) => intent,
+        (None, None) => match classify(ai, &connection, &subject.text).await? {
             Classified::Sure(intent) => intent,
             Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
         },
     };
+    let remembered = if plain.is_some() {
+        Vec::new()
+    } else {
+        memory::remember(ai, &connection, member, &subject.text).await?
+    };
 
-    act(ai, &connection, member, &subject, message.id, intent).await
+    let reply = act(ai, &connection, member, &subject, message.id, intent).await?;
+
+    Ok(remembered.into_iter().map(Card::Remembered).fold(reply, Reply::card))
 }
 
 /// The message to act on: the one a Question Card asked about, when this message answers it.
@@ -99,12 +121,15 @@ enum Classified {
 }
 
 async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> Result<Classified, AiError> {
-    let credentials = connection.credentials();
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let decision = intent_decision(text);
 
-    let first = ai.decide(&credentials, decision_model, &decision).await?;
+    // Without Jev the main model is also the decision model and reports its own confidence (ADR 0002),
+    // so there is nothing to cascade to.
+    let first = ai
+        .decide(&connection.decision_credentials(), decision_model, &decision)
+        .await?;
     if let Some(intent) = confident(first.as_ref()) {
         return Ok(Classified::Sure(intent));
     }
@@ -112,7 +137,7 @@ async fn classify(ai: &dyn AiClient, connection: &AiConnection, text: &str) -> R
         return Ok(Classified::Unsure(likely(first.as_ref())));
     }
 
-    let second = ai.decide(&credentials, main_model, &decision).await?;
+    let second = ai.decide(&connection.credentials(), main_model, &decision).await?;
     if let Some(intent) = confident(second.as_ref()) {
         return Ok(Classified::Sure(intent));
     }
@@ -185,16 +210,25 @@ async fn act(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
-        Intent::Meal => Ok(Reply::new("I can log weigh-ins so far. Logging meals is coming soon.")),
-        Intent::Workout => Ok(Reply::new(
-            "I can log weigh-ins so far. Logging workouts is coming soon.",
-        )),
+        Intent::Meal => meal::log(ai, connection, member, subject.id, &subject.text).await,
+        Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
+        Intent::Today => {
+            let today = Today::of(member).await?;
+            Ok(Reply::new(format!(
+                "You've had {} kcal and {} g protein today. {}",
+                thousands(today.kcal.eaten),
+                today.protein.eaten,
+                today.summary()
+            ))
+            .card(meal::today_card(&today)))
+        }
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
-        Intent::Question | Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
+        Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
+        Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }
 
@@ -207,7 +241,7 @@ async fn chat(
     text: &str,
 ) -> Result<Reply, Failure> {
     let generation = Generation {
-        system: COACH.into(),
+        system: coach(&Memory::of(member_id).await?),
         messages: vec![ai::Message::user(text)],
         tools: Vec::new(),
     };
@@ -224,7 +258,25 @@ async fn chat(
     Ok(Reply::new(reply.trim()))
 }
 
-enum Failure {
+fn coach(memories: &[Memory]) -> String {
+    with_memories(COACH.into(), memories)
+}
+
+/// Adds the Member's Memories to a system prompt, so every answer respects them.
+fn with_memories(mut system: String, memories: &[Memory]) -> String {
+    if !memories.is_empty() {
+        system.push_str("\n\n");
+        system.push_str(MEMORIES);
+        for memory in memories {
+            system.push_str("\n- ");
+            system.push_str(&memory.text);
+        }
+    }
+
+    system
+}
+
+pub(crate) enum Failure {
     Ai(AiError),
     App(laravel::Error),
 }

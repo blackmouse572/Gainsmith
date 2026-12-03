@@ -21,7 +21,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_errors(|errors, _| {
             // Members paste AI keys into forms; a failed test must not park one in the session.
-            errors.dont_flash(["api_key"]);
+            errors.dont_flash(["api_key", "jev_key"]);
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {

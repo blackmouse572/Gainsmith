@@ -128,7 +128,7 @@ async fn connecting_the_ai_leads_to_the_training_plan_step(app: Application) -> 
         .assert_ok()
         .assert_inertia()
         .component("onboarding/TrainingPlan")
-        .equals("progress.number", 3)
+        .equals("progress.number", 4)
         .equals("progress.label", "Training Plan")
         .equals("progress.back", "/onboarding/ai")
         .equals("draft", Value::Null);
