@@ -236,7 +236,11 @@ async fn chat(
 }
 
 fn coach(memories: &[Memory]) -> String {
-    let mut system = String::from(COACH);
+    with_memories(COACH.into(), memories)
+}
+
+/// Adds the Member's Memories to a system prompt, so every answer respects them.
+fn with_memories(mut system: String, memories: &[Memory]) -> String {
     if !memories.is_empty() {
         system.push_str("\n\n");
         system.push_str(MEMORIES);

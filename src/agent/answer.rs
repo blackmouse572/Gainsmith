@@ -1,10 +1,10 @@
 //! Answers a Member's question about their own history from real Entries: the main model calls the read-only
 //! data tools until it has the numbers, then writes the reply.
 
-use super::{Failure, Reply, data, live};
+use super::{Failure, Reply, data, live, with_memories};
 use crate::ai::{self, AiClient, Generation};
 use crate::day;
-use crate::models::{AiConnection, User};
+use crate::models::{AiConnection, Memory, User};
 
 /// Rounds of tool calls before the model must answer with what it has.
 const MOST_LOOK_UPS: usize = 4;
@@ -19,7 +19,7 @@ pub async fn question(
     let credentials = connection.credentials();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let mut generation = Generation {
-        system: instructions(member)?,
+        system: with_memories(instructions(member)?, &Memory::of(member.id).await?),
         messages: vec![ai::Message::user(text)],
         tools: data::tools(),
     };
