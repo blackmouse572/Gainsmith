@@ -53,11 +53,12 @@ async fn weigh_ins_of(member: &User) -> laravel::Result<Vec<f64>> {
         .collect())
 }
 
+/// The models asked what a message is about, in order.
 fn decisions(ai: &FakeAi) -> Vec<String> {
     ai.calls()
         .into_iter()
         .filter_map(|call| match call {
-            FakeCall::Decide { model, .. } => Some(model),
+            FakeCall::Decide { model, question } if question == "What is the Member's message about?" => Some(model),
             _ => None,
         })
         .collect()
@@ -74,7 +75,7 @@ async fn a_bare_number_becomes_a_weigh_in_on_the_right_day(app: Application) -> 
     send(&app, &member, &text("62.3")).await;
 
     assert_eq!(weigh_ins_of(&member).await?, [58.5, 62.3]);
-    assert!(decisions(&ai).is_empty(), "plain matching needs no model");
+    assert!(ai.calls().is_empty(), "plain matching needs no model");
 
     let reply = reply_to("62.3").await?;
     assert_eq!(reply.author, Author::Agent);

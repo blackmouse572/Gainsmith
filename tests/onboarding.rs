@@ -97,7 +97,7 @@ async fn body_stats_record_the_first_weigh_in(app: Application) -> laravel::Resu
         .acting_as(&member)
         .form(body_form("58.5", "65"))
         .await
-        .assert_redirect_to("/onboarding/ai");
+        .assert_redirect_to("/onboarding/food");
 
     let stats = BodyStats::of(member.id).await?.expect("body stats were saved");
     assert_eq!((stats.sex, stats.age, stats.goal_weight_kg), (Sex::Male, 24, 65.0));
@@ -151,7 +151,7 @@ async fn the_daily_target_page_explains_the_numbers(app: Application) -> laravel
         .equals("plan.estimate.protein_g", 110)
         .equals("plan.estimate.protein_g_per_kg", 1.9)
         .equals("plan.goal_weight_kg", 65.0)
-        .equals("progress.number", 3);
+        .equals("progress.number", 4);
 
     Ok(())
 }
