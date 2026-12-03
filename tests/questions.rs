@@ -3,7 +3,7 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, Generated, Role, ToolCall};
-use app::models::{Activity, Message, User, WeighIn};
+use app::models::{Activity, Memory, MemorySource, Message, User, WeighIn};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -103,6 +103,12 @@ async fn a_past_weight_comes_from_the_nearest_weigh_in(app: Application) -> lara
         ),
     );
     let member = member_with_history().await?;
+    create!(Memory {
+        user_id: member.id,
+        text: "PT says weigh in before breakfast",
+        source: MemorySource::Thread,
+    })
+    .await?;
 
     let answer = ask(&app, &member, "what did I weigh a month ago?").await?;
 
@@ -120,6 +126,7 @@ async fn a_past_weight_comes_from_the_nearest_weigh_in(app: Application) -> lara
 
     let first = &ai.generations()[0];
     assert!(first.system.contains("Today is Thursday 2026-12-03"));
+    assert!(first.system.contains("- PT says weigh in before breakfast"));
     assert!(first.tools.iter().any(|tool| tool.name == "weigh_ins"));
 
     Ok(())
