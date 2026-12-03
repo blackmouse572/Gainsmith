@@ -27,6 +27,9 @@ pub struct Memory {
 }
 
 impl Memory {
+    /// The longest a Memory may be, in characters.
+    pub const LONGEST: usize = 140;
+
     /// The Member's Memories, newest first.
     pub async fn of(member_id: i64) -> laravel::Result<Vec<Self>> {
         Self::query()

@@ -43,7 +43,7 @@ async fn with_undone_cards(mut messages: Vec<Message>) -> laravel::Result<Vec<Me
         .flat_map(|message| message.cards.iter())
         .filter_map(|card| match card {
             Card::WeighIn(card) => Some(card.activity_id),
-            Card::Question(_) => None,
+            Card::Question(_) | Card::Remembered(_) => None,
         })
         .collect();
     if activity_ids.is_empty() {

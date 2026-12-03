@@ -27,6 +27,7 @@ pub struct FakeAi {
     decisions: Mutex<VecDeque<Option<Decided>>>,
     replies: Mutex<VecDeque<Generated>>,
     calls: Mutex<Vec<FakeCall>>,
+    generations: Mutex<Vec<Generation>>,
 }
 
 impl FakeAi {
@@ -64,6 +65,11 @@ impl FakeAi {
 
     pub fn calls(&self) -> Vec<FakeCall> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Everything the app asked the main model to write, in order.
+    pub fn generations(&self) -> Vec<Generation> {
+        self.generations.lock().unwrap().clone()
     }
 
     fn record(&self, call: FakeCall) {
@@ -159,11 +165,12 @@ impl AiClient for FakeAi {
         &self,
         credentials: &Credentials,
         model: &str,
-        _generation: &Generation,
+        generation: &Generation,
     ) -> Result<Generated, AiError> {
         self.record(FakeCall::Generate {
             model: model.to_owned(),
         });
+        self.generations.lock().unwrap().push(generation.clone());
         self.rejects(credentials)?;
 
         Ok(self.replies.lock().unwrap().pop_front().unwrap_or_default())
@@ -173,11 +180,12 @@ impl AiClient for FakeAi {
         &self,
         credentials: &Credentials,
         model: &str,
-        _generation: &Generation,
+        generation: &Generation,
     ) -> Result<TextStream, AiError> {
         self.record(FakeCall::Stream {
             model: model.to_owned(),
         });
+        self.generations.lock().unwrap().push(generation.clone());
         self.rejects(credentials)?;
 
         let text = self.replies.lock().unwrap().pop_front().unwrap_or_default().text;

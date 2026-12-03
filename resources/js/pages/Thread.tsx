@@ -9,6 +9,7 @@ import type { Context } from '@/components/context/types';
 import { Composer } from '@/components/thread/composer';
 import { MessageBubble } from '@/components/thread/message-bubble';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
+import { RememberedNote } from '@/components/thread/remembered-note';
 import { StreamingText } from '@/components/thread/streaming-text';
 import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
@@ -158,6 +159,8 @@ function ThreadCard({
                     onAnswer={(option) => onAnswer(option.label, { intent: option.intent, about_id: card.about_id })}
                 />
             );
+        case 'remembered':
+            return <RememberedNote>{card.text}</RememberedNote>;
     }
 }
 
