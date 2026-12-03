@@ -38,11 +38,14 @@ pub enum CheckInKind {
     /// The afternoon nudge, posted only when the Member is behind pace.
     Pace,
     WeeklyReview,
+    /// Asks what the Member had for lunch, posted only when no lunch is logged by then.
+    Lunch,
 }
 
 impl CheckInKind {
-    pub const BUILT_IN: [CheckInKind; 4] = [
+    pub const BUILT_IN: [CheckInKind; 5] = [
         CheckInKind::WeighIn,
+        CheckInKind::Lunch,
         CheckInKind::Pace,
         CheckInKind::Evening,
         CheckInKind::WeeklyReview,
@@ -55,12 +58,14 @@ impl CheckInKind {
             CheckInKind::Reminder => "Reminder",
             CheckInKind::WeeklyReview => "Weekly Review",
             CheckInKind::Pace => "Afternoon check",
+            CheckInKind::Lunch => "Lunch nudge",
         }
     }
 
     fn default_time(self) -> civil::Time {
         match self {
             CheckInKind::WeighIn => civil::time(7, 0, 0, 0),
+            CheckInKind::Lunch => civil::time(13, 30, 0, 0),
             CheckInKind::Pace => civil::time(15, 0, 0, 0),
             CheckInKind::Evening | CheckInKind::Reminder => civil::time(21, 30, 0, 0),
             CheckInKind::WeeklyReview => civil::time(20, 0, 0, 0),
@@ -113,7 +118,7 @@ impl CheckIn {
         Ok(check_ins)
     }
 
-    /// Adds the morning Weigh-in reminder, the afternoon pace check, the evening Check-in and the Weekly Review,
+    /// Adds the morning Weigh-in reminder, the Lunch nudge, the afternoon pace check, the evening Check-in and the Weekly Review,
     /// unless the Member has them already.
     pub async fn add_built_ins(member: &User) -> laravel::Result<()> {
         let now = laravel::now().timestamp();

@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode, SVGProps } from 'react';
 import { ListRow } from '@/components/app/list-row';
 import { type Body, type DailyTarget, type Photo, shortDate, targetMeta } from '@/components/context/types';
 import { PlanDays } from '@/components/plan/plan-days';
+import { Button } from '@/components/ui/button';
 import type { PlanOutline } from '@/components/plan/types';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -35,22 +36,41 @@ export function ContextSection({
     );
 }
 
-export function DailyTargetRows({ target }: { target: DailyTarget }) {
+/** The Daily Target as two rows. With `onEdit` each row has Edit, which opens both numbers in one editor. */
+export function DailyTargetRows({ target, onEdit }: { target: DailyTarget; onEdit?: () => void }) {
     const meta = targetMeta(target);
 
     return (
         <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-soft">
-            <Row title={`${formatNumber(target.calories)} kcal a day`} meta={meta} />
-            <Row title={`${formatNumber(target.protein_g)} g protein a day`} meta={meta} />
+            <Row title={`${formatNumber(target.calories)} kcal a day`} meta={meta} onEdit={onEdit} label="calories" />
+            <Row
+                title={`${formatNumber(target.protein_g)} g protein a day`}
+                meta={meta}
+                onEdit={onEdit}
+                label="protein"
+            />
         </div>
     );
 }
 
-function Row({ title, meta }: { title: string; meta: string }) {
+function Row({ title, meta, onEdit, label }: { title: string; meta: string; onEdit?: () => void; label: string }) {
     return (
-        <div className="flex flex-col gap-0.5 py-3 pr-3 pl-3.5">
-            <span className="text-sm font-medium">{title}</span>
-            <span className="text-xs text-muted-foreground">{meta}</span>
+        <div className="flex items-center justify-between gap-3 py-3 pr-3 pl-3.5">
+            <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-medium">{title}</span>
+                <span className="text-xs text-muted-foreground">{meta}</span>
+            </div>
+            {onEdit && (
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-full"
+                    aria-label={`Edit ${label}`}
+                    onClick={onEdit}
+                >
+                    Edit
+                </Button>
+            )}
         </div>
     );
 }

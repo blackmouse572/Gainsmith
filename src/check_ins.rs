@@ -9,7 +9,7 @@ use laravel::time::{Dates, Timestamp, ToSpan, civil};
 use crate::agent::live;
 use crate::day;
 use crate::models::{
-    Author, Card, CheckIn, CheckInCard, CheckInKind, DailyTarget, Message, Repeats, Status, User, WeighIn,
+    Author, Card, CheckIn, CheckInCard, CheckInKind, DailyTarget, Meal, Message, Repeats, Slot, Status, User, WeighIn,
 };
 use crate::today::{Today, round_to_ten};
 use crate::{onboarding, weekly_review};
@@ -135,8 +135,8 @@ async fn posted_this_day(member: &User, now: Timestamp) -> laravel::Result<u64> 
         .await
 }
 
-/// The Weigh-in reminder stays quiet once the Member has weighed in this Day, and the afternoon check while they
-/// are on pace.
+/// The Weigh-in reminder stays quiet once the Member has weighed in this Day, the Lunch nudge once they logged
+/// lunch, and the afternoon check while they are on pace.
 async fn is_needed(check_in: &CheckIn, member: &User, now: Timestamp) -> laravel::Result<bool> {
     match check_in.kind {
         CheckInKind::WeighIn => {
@@ -144,6 +144,16 @@ async fn is_needed(check_in: &CheckIn, member: &User, now: Timestamp) -> laravel
                 return Ok(true);
             };
             Ok(day::of(latest.weighed_at, &member.time_zone)? != day::of(now, &member.time_zone)?)
+        }
+        CheckInKind::Lunch => {
+            let today = day::of(now, &member.time_zone)?;
+            let had_lunch = Meal::query()
+                .filter(Meal::user_id.eq(member.id))
+                .filter(Meal::day.eq(today))
+                .filter(Meal::slot.eq(Slot::Lunch))
+                .exists()
+                .await?;
+            Ok(!had_lunch)
         }
         CheckInKind::Pace => Ok(Today::of(member).await?.pace_at(now, &member.time_zone)?.is_behind()),
         CheckInKind::Evening | CheckInKind::Reminder | CheckInKind::WeeklyReview => Ok(true),
@@ -177,6 +187,7 @@ async fn post(check_in: &CheckIn, member: &User) -> laravel::Result<()> {
 async fn text_of(check_in: &CheckIn, member: &User) -> laravel::Result<String> {
     Ok(match check_in.kind {
         CheckInKind::WeighIn => "Morning! Step on the scale before breakfast and send me the number.".into(),
+        CheckInKind::Lunch => "Lunch time. What did you eat? A few words or a photo of the plate is enough.".into(),
         CheckInKind::Evening => match DailyTarget::current(member.id).await? {
             Some(target) => format!(
                 "Anything you ate today that you haven't told me yet? \
