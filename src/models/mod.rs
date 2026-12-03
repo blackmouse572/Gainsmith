@@ -13,7 +13,7 @@ mod user;
 mod weigh_in;
 mod workout;
 
-pub use activity::{Activity, Subject};
+pub use activity::{Action, Activity, Snapshot, Subject};
 pub use ai_connection::{AiConnection, AiConnectionFactory, ConnectionSummary, last4};
 pub use ai_usage::{AiUsage, MonthOfUsage, Purpose, UsageLine};
 pub use body_stats::{BodyStats, BodyStatsFactory, Sex};

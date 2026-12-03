@@ -1,5 +1,7 @@
 use laravel::db;
 use laravel::model::create;
+use laravel::prelude::*;
+use laravel::time::{Dates, Timestamp, civil};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -27,8 +29,13 @@ pub async fn log(
     message_id: i64,
     text: &str,
 ) -> Result<Reply, Failure> {
+    let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
-        system: NUTRITIONIST.into(),
+        system: format!(
+            "{NUTRITIONIST} Today is {}. When the Member says they ate it on an earlier day, like \"yesterday\", \
+             set days_ago.",
+            today.strftime("%A %-d %B %Y")
+        ),
         messages: vec![ai::Message::user(text)],
         tools: vec![log_meal_tool()],
     };
@@ -58,6 +65,9 @@ pub async fn log(
 pub struct Draft {
     #[serde(default)]
     pub slot: Option<String>,
+    /// How many Days back the Member ate it: 0 for today, 1 for yesterday.
+    #[serde(default)]
+    pub days_ago: i64,
     pub items: Vec<DraftItem>,
 }
 
@@ -71,14 +81,20 @@ pub struct DraftItem {
 }
 
 async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result<Reply> {
-    let eaten_at = laravel::now().timestamp();
+    let days_back = draft.days_ago.max(0);
+    if days_back > day::MOST_DAYS_BACK {
+        return Ok(Reply::new(day::TOO_FAR_BACK));
+    }
+    let now = laravel::now().timestamp();
+    let today = day::of(now, &member.time_zone)?;
+    let mut eaten_at = now.minus(days_back.days());
     let local = eaten_at.in_tz(&member.time_zone)?;
-    let slot = draft
-        .slot
-        .as_deref()
-        .and_then(Slot::from_key)
-        .unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
+    let named = draft.slot.as_deref().and_then(Slot::from_key);
+    let slot = named.unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
     let day = day::of(eaten_at, &member.time_zone)?;
+    if let (true, Some(slot)) = (days_back > 0, named) {
+        eaten_at = usual_time(slot, day, &member.time_zone)?;
+    }
 
     let (meal, items, activity) = db::transaction(async |_tx| {
         let meal = create!(Meal {
@@ -115,14 +131,25 @@ async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result
     })
     .await?;
 
+    let today_date = today;
     let today = Today::on(member, day).await?;
     let calories: i64 = items.iter().map(|item| item.calories).sum();
-    let text = format!(
-        "Logged {} kcal. {} so far today, {}",
-        thousands(calories),
-        thousands(today.kcal.eaten),
-        lowercase_first(&today.summary())
-    );
+    let text = if days_back == 0 {
+        format!(
+            "Logged {} kcal. {} so far today, {}",
+            thousands(calories),
+            thousands(today.kcal.eaten),
+            lowercase_first(&today.summary())
+        )
+    } else {
+        format!(
+            "Logged {} kcal for {}. That Day comes to {} kcal and {} g protein.",
+            thousands(calories),
+            day::label(day, today_date),
+            thousands(today.kcal.eaten),
+            today.protein.eaten
+        )
+    };
 
     Ok(Reply::new(text)
         .card(Card::Meal(MealCard {
@@ -134,6 +161,18 @@ async fn record(member: &User, message_id: i64, draft: Draft) -> laravel::Result
             undone: false,
         }))
         .card(today_card(&today)))
+}
+
+/// When a backdated Meal of this slot was most likely eaten, on its Day.
+fn usual_time(slot: Slot, day: civil::Date, time_zone: &str) -> laravel::Result<Timestamp> {
+    let (hour, minute) = match slot {
+        Slot::Breakfast => (8, 0),
+        Slot::Lunch => (12, 30),
+        Slot::Snack => (15, 30),
+        Slot::Dinner => (19, 0),
+    };
+
+    Ok(day.at(hour, minute, 0, 0).in_tz(time_zone)?.timestamp())
 }
 
 /// The Today Card for where the Member stands now.
@@ -172,6 +211,10 @@ fn log_meal_tool() -> Tool {
         parameters: json!({
             "type": "object",
             "properties": {
+                "days_ago": {
+                    "type": "integer",
+                    "description": "0 when eaten today, 1 for yesterday, and so on."
+                },
                 "slot": {
                     "type": "string",
                     "enum": ["breakfast", "lunch", "dinner", "snack"],
