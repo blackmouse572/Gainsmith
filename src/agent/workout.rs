@@ -321,15 +321,14 @@ fn key(exercise: &Exercise) -> String {
 
 /// The decision model's confident choice, cascading to the main model when it is unsure.
 async fn pick(ai: &dyn AiClient, connection: &AiConnection, decision: &Decision) -> Result<Option<String>, AiError> {
-    let credentials = connection.credentials();
     let decision_model = connection.decision_model.as_deref().unwrap_or_default();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
 
-    let mut models = vec![decision_model];
+    let mut tries = vec![(connection.decision_credentials(), decision_model)];
     if main_model != decision_model {
-        models.push(main_model);
+        tries.push((connection.credentials(), main_model));
     }
-    for model in models {
+    for (credentials, model) in tries {
         let decided = ai.decide(&credentials, model, decision).await?;
         if let Some(decided) = decided.filter(|decided| decided.confidence() >= CONFIDENT) {
             return Ok(Some(decided.choice));
