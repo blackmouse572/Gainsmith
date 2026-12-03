@@ -14,7 +14,13 @@ use crate::today::Today;
 pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Result<Vec<Message>> {
     let cards = || messages.iter().flat_map(|message| message.cards.iter());
 
-    let activity_ids: Vec<i64> = cards().filter_map(Card::activity_id).collect();
+    let activity_ids: Vec<i64> = cards()
+        .filter_map(Card::activity_id)
+        .chain(cards().flat_map(|card| match card {
+            Card::Suggestion(card) => card.foods.iter().filter_map(|food| food.activity_id).collect(),
+            _ => Vec::new(),
+        }))
+        .collect();
     let meal_ids: Vec<i64> = cards()
         .filter_map(|card| match card {
             Card::Meal(card) => Some(card.meal_id),
@@ -104,6 +110,11 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
                     Some(_) => ConfirmState::Pending,
                     None => ConfirmState::Cancelled,
                 };
+            }
+            Card::Suggestion(card) => {
+                for food in &mut card.foods {
+                    food.logged = food.activity_id.is_some_and(|id| !undone.contains(&id));
+                }
             }
             Card::FollowUp(card) => card.closed = !open_follow_ups.contains(&card.meal_id),
             Card::Question(_) | Card::Remembered(_) | Card::PlannedDay(_) | Card::CheckIn(_) | Card::FixAiKey(_) => {}

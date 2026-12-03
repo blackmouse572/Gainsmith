@@ -15,7 +15,7 @@ use crate::http::handlers::thread::{messages, photos};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::{
     activity, check_ins, context, exercises, food_items, memories, onboarding, progress, registration, session,
-    settings, thread,
+    settings, suggested_meals, thread,
 };
 use crate::http::middleware::ensure_onboarded;
 
@@ -68,6 +68,7 @@ pub fn routes(route: &mut Router) {
             route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
             route.delete("/training-plans/{training_plan}", training_plans::destroy);
             route.put("/food-items/{food_item}", food_items::update);
+            route.post("/messages/{message}/suggested-meals", suggested_meals::store);
             route.get("/progress", progress::show);
             route.get("/exercises", exercises::index);
             route.put("/exercises/{exercise}", exercises::update);

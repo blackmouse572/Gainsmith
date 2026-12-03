@@ -11,9 +11,12 @@ export function CardShell({
     badge,
     footer,
     dimmed = false,
+    accent = false,
     children,
 }: {
     kicker: string;
+    /** The plate-red kicker dot that marks a Card the coach is offering, not one that records. */
+    accent?: boolean;
     badge?: ReactNode;
     footer?: ReactNode;
     dimmed?: boolean;
@@ -28,7 +31,7 @@ export function CardShell({
         >
             <header className="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                    <span className="size-1.5 rounded-full bg-muted-foreground" />
+                    <span className={cn('size-1.5 rounded-full', accent ? 'bg-plate' : 'bg-muted-foreground')} />
                     {kicker}
                 </span>
                 {badge}

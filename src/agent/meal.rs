@@ -170,9 +170,9 @@ impl Draft {
     }
 }
 
-async fn save_items(meal_id: i64, draft: &Draft) -> laravel::Result<Vec<FoodItem>> {
-    let mut items = Vec::with_capacity(draft.items.len());
-    for item in &draft.items {
+async fn save_items(meal_id: i64, draft_items: &[DraftItem]) -> laravel::Result<Vec<FoodItem>> {
+    let mut items = Vec::with_capacity(draft_items.len());
+    for item in draft_items {
         items.push(
             create!(FoodItem {
                 meal_id,
@@ -217,7 +217,7 @@ async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Resu
             follow_up: follow_up.as_ref().map(|(question, _)| question.clone()),
         })
         .await?;
-        let items = save_items(meal.id, &draft).await?;
+        let items = save_items(meal.id, &draft.items).await?;
         let activity = create!(Activity {
             user_id: member.id,
             message_id: Some(subject.id),
@@ -269,6 +269,42 @@ async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Resu
     }
 
     Ok(reply)
+}
+
+/// Saves a Meal eaten now with its Food Items and Activity item, in the slot given or the one the clock suggests.
+pub async fn save(
+    member: &User,
+    message_id: i64,
+    slot: Option<Slot>,
+    draft_items: &[DraftItem],
+) -> laravel::Result<(Meal, Vec<FoodItem>, Activity)> {
+    let eaten_at = laravel::now().timestamp();
+    let local = eaten_at.in_tz(&member.time_zone)?;
+    let slot = slot.unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
+    let day = day::of(eaten_at, &member.time_zone)?;
+
+    db::transaction(async |_tx| {
+        let meal = create!(Meal {
+            user_id: member.id,
+            message_id: Some(message_id),
+            slot,
+            eaten_at,
+            day,
+        })
+        .await?;
+        let items = save_items(meal.id, draft_items).await?;
+        let activity = create!(Activity {
+            user_id: member.id,
+            message_id: Some(message_id),
+            subject_type: Subject::Meal,
+            subject_id: meal.id,
+            summary: summary(slot, &items),
+        })
+        .await?;
+
+        Ok((meal, items, activity))
+    })
+    .await
 }
 
 fn meal_card(member: &User, meal: &Meal, activity_id: i64, items: &[FoodItem]) -> laravel::Result<Card> {
@@ -420,7 +456,7 @@ pub(super) async fn answer(
     };
     let items = db::transaction(async |_tx| {
         FoodItem::query().filter(FoodItem::meal_id.eq(meal.id)).delete().await?;
-        let items = save_items(meal.id, &draft).await?;
+        let items = save_items(meal.id, &draft.items).await?;
         Activity::query()
             .filter(Activity::subject_type.eq(Subject::Meal))
             .filter(Activity::subject_id.eq(meal.id))

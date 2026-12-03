@@ -35,22 +35,26 @@ pub enum CheckInKind {
     WeighIn,
     Evening,
     Reminder,
+    /// The afternoon nudge, posted only when the Member is behind pace.
+    Pace,
 }
 
 impl CheckInKind {
-    pub const BUILT_IN: [CheckInKind; 2] = [CheckInKind::WeighIn, CheckInKind::Evening];
+    pub const BUILT_IN: [CheckInKind; 3] = [CheckInKind::WeighIn, CheckInKind::Pace, CheckInKind::Evening];
 
     pub fn title(self) -> &'static str {
         match self {
             CheckInKind::WeighIn => "Weigh-in reminder",
             CheckInKind::Evening => "Evening check-in",
             CheckInKind::Reminder => "Reminder",
+            CheckInKind::Pace => "Afternoon check",
         }
     }
 
     fn default_time(self) -> civil::Time {
         match self {
             CheckInKind::WeighIn => civil::time(7, 0, 0, 0),
+            CheckInKind::Pace => civil::time(15, 0, 0, 0),
             CheckInKind::Evening | CheckInKind::Reminder => civil::time(21, 30, 0, 0),
         }
     }

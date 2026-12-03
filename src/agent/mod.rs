@@ -6,8 +6,9 @@ mod check_in;
 mod correction;
 mod data;
 pub mod live;
-mod meal;
+pub mod meal;
 mod memory;
+mod suggestion;
 pub mod training_plan;
 mod weigh_in;
 mod workout;
@@ -305,6 +306,7 @@ async fn act(
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
+        Intent::Suggestion => suggestion::suggest(ai, connection, member, replying_to).await,
         Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }
