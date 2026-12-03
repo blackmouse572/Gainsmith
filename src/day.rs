@@ -14,3 +14,8 @@ pub fn of(at: Timestamp, time_zone: &str) -> laravel::Result<civil::Date> {
 pub fn clock(at: Timestamp, time_zone: &str) -> laravel::Result<String> {
     Ok(at.in_tz(time_zone)?.strftime("%H:%M").to_string())
 }
+
+/// When a Day starts: 4:00 AM on that date in the Member's time zone.
+pub fn starts_at(day: civil::Date, time_zone: &str) -> laravel::Result<Timestamp> {
+    Ok(day.at(STARTS_AT_HOUR as i8, 0, 0, 0).in_tz(time_zone)?.timestamp())
+}

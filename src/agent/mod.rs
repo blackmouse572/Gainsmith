@@ -1,6 +1,7 @@
 //! The agent pipeline (ADR 0002): plain matching first, then the decision model, a cascade to the main model
 //! when it is unsure, and one short question when both are.
 
+mod check_in;
 pub mod live;
 mod weigh_in;
 
@@ -15,7 +16,7 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins so far; \
+Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins and set reminders so far; \
 logging meals and workouts is coming soon, so never claim you logged them.";
 
 /// What the agent says back: text plus typed Cards, independent of the Channel that draws them.
@@ -190,6 +191,7 @@ async fn act(
         Intent::Correction => Ok(Reply::new(
             "Tap Undo on the Card you want to take back. Editing a log here is coming soon.",
         )),
+        Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
         Intent::Question | Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
     }
 }

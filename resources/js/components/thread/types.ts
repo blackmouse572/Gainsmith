@@ -1,4 +1,4 @@
-export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'question' | 'small_talk';
+export type Intent = 'weigh_in' | 'meal' | 'workout' | 'correction' | 'check_in' | 'question' | 'small_talk';
 
 export type WeighInCardData = {
     type: 'weigh_in';
@@ -20,7 +20,23 @@ export type QuestionCardData = {
     about_id: number;
 };
 
-export type CardData = WeighInCardData | QuestionCardData;
+export type CheckInCardData = {
+    type: 'check_in';
+    check_in_id: number;
+    kind: 'weigh_in' | 'evening' | 'reminder';
+    kicker: string;
+    superseded: boolean;
+};
+
+export type ConfirmCardData = {
+    type: 'confirm';
+    check_in_id: number;
+    title: string;
+    text: string;
+    state: 'pending' | 'confirmed' | 'cancelled';
+};
+
+export type CardData = WeighInCardData | QuestionCardData | CheckInCardData | ConfirmCardData;
 
 export type ThreadMessage = {
     id: number;

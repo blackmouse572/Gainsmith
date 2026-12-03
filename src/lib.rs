@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod ai;
 mod app;
+pub mod check_ins;
 pub mod config;
 mod console;
 pub mod day;

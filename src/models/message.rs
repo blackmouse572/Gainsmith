@@ -4,6 +4,8 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
+use crate::models::CheckInKind;
+
 /// One message in a Member's Thread, from the Member or from the agent.
 #[model]
 pub struct Message {
@@ -59,16 +61,18 @@ pub enum Intent {
     Meal,
     Workout,
     Correction,
+    CheckIn,
     Question,
     SmallTalk,
 }
 
 impl Intent {
-    pub const ALL: [Intent; 6] = [
+    pub const ALL: [Intent; 7] = [
         Intent::WeighIn,
         Intent::Meal,
         Intent::Workout,
         Intent::Correction,
+        Intent::CheckIn,
         Intent::Question,
         Intent::SmallTalk,
     ];
@@ -79,6 +83,7 @@ impl Intent {
             Intent::Meal => "meal",
             Intent::Workout => "workout",
             Intent::Correction => "correction",
+            Intent::CheckIn => "check_in",
             Intent::Question => "question",
             Intent::SmallTalk => "small_talk",
         }
@@ -95,6 +100,10 @@ impl Intent {
             Intent::Meal => "The Member reports food or drink they had or are about to have.",
             Intent::Workout => "The Member reports exercises, sets or a training session.",
             Intent::Correction => "The Member wants to change, delete or undo something already logged.",
+            Intent::CheckIn => {
+                "The Member asks to be reminded or checked on at a later time, or mentions something worth asking \
+                 about later, such as an injury, feeling ill or a missed session."
+            }
             Intent::Question => "The Member asks a question about food, training, progress or the app.",
             Intent::SmallTalk => "Greetings, thanks or chat that logs nothing.",
         }
@@ -107,6 +116,7 @@ impl Intent {
             Intent::Meal => "A meal",
             Intent::Workout => "A workout",
             Intent::Correction => "Fix a log",
+            Intent::CheckIn => "A reminder",
             Intent::Question => "A question",
             Intent::SmallTalk => "Just chatting",
         }
@@ -119,6 +129,8 @@ impl Intent {
 pub enum Card {
     WeighIn(WeighInCard),
     Question(QuestionCard),
+    CheckIn(CheckInCard),
+    Confirm(ConfirmCard),
 }
 
 // serde's derived tagged-enum decoding buffers numbers as maps under serde_json's arbitrary_precision, so read the tag by hand...
@@ -133,6 +145,8 @@ impl<'de> Deserialize<'de> for Card {
         match kind {
             "weigh_in" => serde_json::from_value(value).map(Card::WeighIn),
             "question" => serde_json::from_value(value).map(Card::Question),
+            "check_in" => serde_json::from_value(value).map(Card::CheckIn),
+            "confirm" => serde_json::from_value(value).map(Card::Confirm),
             other => return Err(de::Error::custom(format!("unknown card type `{other}`"))),
         }
         .map_err(de::Error::custom)
@@ -166,4 +180,35 @@ pub struct QuestionCard {
 pub struct QuestionOption {
     pub label: String,
     pub intent: Intent,
+}
+
+/// Marks a message the agent started on its own at a time the Member set.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CheckInCard {
+    pub check_in_id: i64,
+    pub kind: CheckInKind,
+    /// "Weigh-in reminder · 07:00".
+    pub kicker: String,
+    /// Set when a newer Check-in of the same kind replaced this one before the Member answered.
+    #[serde(default)]
+    pub superseded: bool,
+}
+
+/// Asks before a repeating Check-in starts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConfirmCard {
+    pub check_in_id: i64,
+    pub title: String,
+    pub text: String,
+    #[serde(default)]
+    pub state: ConfirmState,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmState {
+    #[default]
+    Pending,
+    Confirmed,
+    Cancelled,
 }
