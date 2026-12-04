@@ -1,7 +1,10 @@
 pub mod account;
 pub mod ai_providers;
+pub mod export;
+pub mod meal_photos;
 pub mod preferences;
 pub mod quiet_hours;
+pub mod sessions;
 pub mod target_suggestions;
 pub mod targets;
 

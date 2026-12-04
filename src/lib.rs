@@ -7,6 +7,7 @@ mod console;
 pub mod day;
 pub mod evaluation;
 pub mod events;
+pub mod export;
 pub mod http;
 pub mod jobs;
 pub mod listeners;
