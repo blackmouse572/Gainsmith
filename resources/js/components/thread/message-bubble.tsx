@@ -1,5 +1,6 @@
 import { CircleExclamation } from '@gravity-ui/icons';
 
+import { AgentReaction } from '@/components/thread/agent-reaction';
 import { cn } from '@/lib/utils';
 
 /** A message in the Thread: the Member's on the right in black iron with its time, the app's as plain text on the left. */
@@ -7,11 +8,14 @@ export function MessageBubble({
     from,
     text,
     time,
+    reaction = null,
     failed = false,
 }: {
     from: 'member' | 'app';
     text: string;
     time?: string;
+    /** The agent's reaction, on a Member message. */
+    reaction?: string | null;
     failed?: boolean;
 }) {
     if (from === 'app') {
@@ -28,7 +32,10 @@ export function MessageBubble({
             <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 text-base whitespace-pre-wrap text-background">
                 {text}
             </div>
-            <span className="px-1 text-[11px] text-muted-foreground">{time}</span>
+            <span className="flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+                {reaction && <AgentReaction emoji={reaction} />}
+                {time}
+            </span>
         </div>
     );
 }

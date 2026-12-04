@@ -60,6 +60,26 @@ impl Reply {
         self
     }
 
+    /// The emoji the agent reacts to the Member's message with, for what the reply logged. Talk gets none.
+    pub fn reaction(&self) -> Option<&'static str> {
+        if self.failed {
+            return None;
+        }
+        if self.cards.iter().any(|card| matches!(card, Card::Workout(_))) {
+            Some("💪")
+        } else if self
+            .cards
+            .iter()
+            .any(|card| matches!(card, Card::Meal(_) | Card::WeighIn(_)))
+        {
+            Some("👍")
+        } else if self.cards.iter().any(|card| matches!(card, Card::Remembered(_))) {
+            Some("❤️")
+        } else {
+            None
+        }
+    }
+
     fn failed(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),

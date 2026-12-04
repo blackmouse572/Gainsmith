@@ -98,6 +98,7 @@ impl ProcessMessage {
             }
         };
         let status = if reply.failed { Status::Failed } else { Status::Done };
+        let reaction = reply.reaction().map(str::to_owned);
 
         let cards = reply.cards;
         create!(Message {
@@ -110,7 +111,12 @@ impl ProcessMessage {
         })
         .await?;
         let awaiting_key = reply.awaiting_key;
-        update!(message { status, awaiting_key }).await?;
+        update!(message {
+            status,
+            awaiting_key,
+            reaction
+        })
+        .await?;
         release_steers(&message).await?;
 
         live::updated(member.id, message.id).await

@@ -30,7 +30,8 @@ pub async fn store(member: Authenticated<User>, message: Message) -> laravel::Re
     let mut message = message;
     update!(message {
         status: Status::Pending,
-        awaiting_key: false
+        awaiting_key: false,
+        reaction: None::<String>
     })
     .await?;
     ProcessMessage { message }.dispatch().await?;

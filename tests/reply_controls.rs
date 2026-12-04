@@ -273,3 +273,40 @@ async fn the_member_reacts_to_a_reply_with_an_emoji(app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_agent_reacts_to_what_it_logged(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, answering("Rice has about 4 g of protein per 100 g."));
+    let member = onboarded_member().await?;
+
+    send(&app, &member, "62.3").await;
+    send(&app, &member, "how much protein is in rice?").await;
+
+    assert_eq!(message("62.3").await?.reaction.as_deref(), Some("👍"));
+    assert_eq!(message("how much protein is in rice?").await?.reaction, None);
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("messages.0.reaction", "👍");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_member_reacts_only_to_the_agent(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new());
+    let member = onboarded_member().await?;
+    send(&app, &member, "62.3").await;
+
+    app.put(format!("/messages/{}/reaction", message("62.3").await?.id))
+        .acting_as(&member)
+        .from("/")
+        .form([("emoji", "💪")])
+        .await
+        .assert_not_found();
+
+    assert_eq!(message("62.3").await?.reaction.as_deref(), Some("👍"));
+
+    Ok(())
+}

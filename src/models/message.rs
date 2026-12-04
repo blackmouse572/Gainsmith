@@ -27,7 +27,7 @@ pub struct Message {
     pub awaiting_key: bool,
     /// A message sent while the agent worked on this one, folded into its turn instead of queued behind it.
     pub steers_id: Option<i64>,
-    /// The Member's emoji on this message.
+    /// The other side's emoji: the Member's on an agent message, the agent's on a Member message.
     pub reaction: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

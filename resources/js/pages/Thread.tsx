@@ -188,12 +188,14 @@ export default function Thread({ messages, composer, context }: Props) {
                                             image={message.photo_path && `/messages/${message.id}/photo`}
                                             caption={message.text}
                                             time={clock.format(new Date(message.created_at))}
+                                            reaction={message.reaction}
                                         />
                                     ) : message.author === 'member' ? (
                                         <MessageBubble
                                             from="member"
                                             text={message.text}
                                             time={clock.format(new Date(message.created_at))}
+                                            reaction={message.reaction}
                                         />
                                     ) : message.cards[0]?.type === 'check_in' ? (
                                         <CheckInMessage
