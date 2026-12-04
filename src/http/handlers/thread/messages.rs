@@ -21,7 +21,8 @@ pub struct NewMessage {
     pub about_id: Option<i64>,
 }
 
-/// Saves the Member's message, and its photo on the private disk, and hands it to the agent on the queue.
+/// Saves the Member's message, and its photo on the private disk, and hands it to the agent on the queue. A text
+/// message sent while the agent still works on another steers that reply instead of waiting behind it.
 pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) -> laravel::Result<Redirect> {
     let text = form.text.as_deref().map(str::trim).unwrap_or_default();
     if text.is_empty() && form.photo.is_none() {
@@ -38,6 +39,11 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
         None => None,
     };
 
+    let steering = match (&form.photo, form.intent, form.about_id) {
+        (None, None, None) => Message::running_of(member.id).await?,
+        _ => None,
+    };
+
     let message = create!(Message {
         user_id: member.id,
         author: Author::Member,
@@ -46,9 +52,21 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
         status: Status::Pending,
         intent: form.intent,
         about_id: form.about_id,
+        steers_id: steering.as_ref().map(|running| running.id),
     })
     .await?;
-    ProcessMessage { message }.dispatch().await?;
+    match steering {
+        None => {
+            ProcessMessage { message }.dispatch().await?;
+        }
+        Some(running) => {
+            // The reply may have ended while this message was saved, and then nothing would pick it up...
+            let running = Message::find_or_fail(running.id).await?;
+            if running.status != Status::Pending {
+                ProcessMessage::release_steer(&message).await?;
+            }
+        }
+    }
 
     Ok(Redirect::back())
 }

@@ -140,8 +140,10 @@ export type ThreadMessage = {
     author: 'member' | 'agent';
     text: string;
     photo_path: string | null;
-    status: 'pending' | 'done' | 'failed';
+    status: 'pending' | 'done' | 'failed' | 'stopped';
     reply_to_id: number | null;
+    steers_id: number | null;
+    reaction: string | null;
     cards: CardData[];
     created_at: string;
 };
@@ -150,6 +152,7 @@ export type ComposerInfo = {
     model: string | null;
     channel: string;
     time_zone: string;
+    reactions: string[];
 };
 
 export type FoodItem = {
