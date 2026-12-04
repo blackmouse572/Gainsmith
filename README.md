@@ -6,7 +6,7 @@ Members chat with an AI coach that plans and adjusts their training, logs workou
 
 ## Stack
 
-Laravel for Rust (Axum + Tokio) with Inertia, React, TypeScript, Tailwind v4 and Vite Plus. SQLite and local disk storage for v1. UI: shadcn on Base UI, ReUI and free affectUI, Gravity UI icons, themed from the Doop token export. See ADR 0003.
+Laravel for Rust (Axum + Tokio) with Inertia, React, TypeScript, Tailwind v4 and Vite Plus. SQLite and local disk in development; Postgres and Object Storage on Laravel Cloud. UI: shadcn on Base UI, ReUI and free affectUI, Gravity UI icons, themed from the Doop token export. See ADR 0003.
 
 ## Getting started
 
@@ -42,6 +42,7 @@ Agent instructions are in `AGENTS.md`, with the Laravel for Rust skills in `.age
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md): the domain language
+- [docs/deployment.md](docs/deployment.md): running Gainsmith on Laravel Cloud
 - [docs/evaluation.md](docs/evaluation.md): running the labeled message set against real providers (`agent:evaluate`)
 - [brand](brand): logo files, app icons and how to use them
 - [docs/adr](docs/adr): architecture decision records
