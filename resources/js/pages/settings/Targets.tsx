@@ -1,13 +1,12 @@
 import { TrashBin } from '@gravity-ui/icons';
 import { router } from '@inertiajs/react';
-import type { ReactNode } from 'react';
 
 import { DailyTargetEditor } from '@/components/context/daily-target-editor';
 import type { DailyTarget } from '@/components/context/types';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
-import { SettingsGroup, SettingsLayout } from '@/layouts/settings-layout';
+import { SettingsGroup, SettingsLayout, SettingsRow as Row, SettingsRows as Rows } from '@/layouts/settings-layout';
 
 type CheckInRow = {
     id: number;
@@ -37,11 +36,13 @@ export default function Targets({
     timing,
     target,
     suggests_targets,
+    review_day,
 }: {
     check_ins: CheckInRow[];
     timing: Timing;
     target: DailyTarget | null;
     suggests_targets: boolean;
+    review_day: string;
 }) {
     const change = (row: CheckInRow, next: Partial<Pick<CheckInRow, 'enabled' | 'time'>>) => {
         const { enabled, time } = { ...row, ...next };
@@ -67,7 +68,7 @@ export default function Targets({
                             className="px-4 py-4"
                         />
                         <Row
-                            title="Suggest a new target each Sunday"
+                            title="Suggest a new target each week"
                             description="The Weekly Review proposes one. You always choose whether to apply it."
                         >
                             <Switch
@@ -75,7 +76,7 @@ export default function Targets({
                                 onCheckedChange={(enabled) =>
                                     router.put('/settings/target-suggestions', { enabled }, save)
                                 }
-                                aria-label="Suggest a new target each Sunday"
+                                aria-label="Suggest a new target each week"
                             />
                         </Row>
                     </Rows>
@@ -109,7 +110,7 @@ export default function Targets({
                             >
                                 {timesWith(row.time).map((time) => (
                                     <NativeSelectOption key={time} value={time}>
-                                        {row.kind === 'weekly_review' ? `Sun ${time}` : time}
+                                        {row.kind === 'weekly_review' ? `${review_day} ${time}` : time}
                                     </NativeSelectOption>
                                 ))}
                             </NativeSelect>
@@ -159,22 +160,5 @@ export default function Targets({
                 </Rows>
             </SettingsGroup>
         </SettingsLayout>
-    );
-}
-
-function Rows({ children }: { children: ReactNode }) {
-    return <div className="divide-y overflow-hidden rounded-2xl border bg-card">{children}</div>;
-}
-
-/** A SettingsRow: what it is on the left, its controls on the right. */
-function Row({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-    return (
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3.5">
-            <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-                <span className="text-sm font-medium">{title}</span>
-                <span className="text-xs text-muted-foreground">{description}</span>
-            </div>
-            <div className="flex items-center gap-3">{children}</div>
-        </div>
     );
 }

@@ -60,8 +60,9 @@
     --tracking-wide: 0.06em;
 }
 
+/* Dark follows the device unless the Member picked Light or Dark in Settings (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme='light']) {
         --color-background: #0e0e0d;
         --color-foreground: #f1f1ec;
         --color-card: #181817;
@@ -81,4 +82,25 @@
         --color-warning: #e8a93a;
         --color-chart-3: #6e6e68;
     }
+}
+
+:root[data-theme='dark'] {
+    --color-background: #0e0e0d;
+    --color-foreground: #f1f1ec;
+    --color-card: #181817;
+    --color-popover: #1c1c1a;
+    --color-primary: #f1f1ec;
+    --color-primary-foreground: #141413;
+    --color-secondary: #262624;
+    --color-muted: #202020;
+    --color-muted-foreground: #9c9c95;
+    --color-accent: #2a2a27;
+    --color-destructive: #f2604f;
+    --color-border: #2e2e2b;
+    --color-input: #363633;
+    --color-ring: #d9d9d2;
+    --color-plate: #ff5b3d;
+    --color-success: #4cc584;
+    --color-warning: #e8a93a;
+    --color-chart-3: #6e6e68;
 }

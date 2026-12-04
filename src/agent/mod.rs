@@ -20,7 +20,8 @@ use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Image, Usage};
 use crate::models::{
-    AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption, User,
+    AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption,
+    TrainingPlan, User,
 };
 use crate::photos;
 use crate::today::{Today, thousands};
@@ -31,11 +32,16 @@ pub const CONFIDENT: f64 = 0.75;
 const MOST_ANSWERS: usize = 3;
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Answer in one to three short sentences, in the language the Member wrote in. You can log weigh-ins, meals \
-and workouts, and set reminders.";
+Answer in one to three short sentences. You can log weigh-ins, meals and workouts, and set reminders.";
 
 const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
 and never suggest something they rule out:";
+
+const PHOTOS_OFF: &str = "Reading meal photos is off in Settings, Preferences. Tell me what you ate in a few words \
+and I'll log it.";
+
+const PLAN_EDITS_OFF: &str = "Changing your Training Plan from the Thread is off in Settings, Preferences. Turn on \
+\"Update the Training Plan from chat\", or edit the plan on Context.";
 
 /// What the agent says back: text plus typed Cards, independent of the Channel that draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -135,11 +141,12 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
             spent(&connection, message, &reading.spent).await?;
             match reading.value {
                 Classified::Sure(intent) => intent,
-                Classified::Unsure(likely) => return Ok(ask(&subject, likely)),
+                Classified::Unsure(likely) if member.asks_when_unsure => return Ok(ask(&subject, likely)),
+                Classified::Unsure(likely) => likely.first().copied().unwrap_or(Intent::SmallTalk),
             }
         }
     };
-    let remembered = if plain.is_some() || subject.text.trim().is_empty() {
+    let remembered = if !member.remembers || plain.is_some() || subject.text.trim().is_empty() {
         Vec::new()
     } else {
         memory::remember(ai, &connection, member, message, &subject).await?
@@ -353,16 +360,20 @@ async fn act(
     photo: Option<Image>,
 ) -> Result<Reply, Failure> {
     match intent {
-        Intent::WeighIn => match weigh_in::find(&subject.text) {
+        Intent::WeighIn => match weigh_in::find(&subject.text, member.units) {
             Some(weight_kg) => {
                 let days_back = crate::day::days_back(&subject.text).unwrap_or_default();
                 Ok(weigh_in::record(member, subject.id, weight_kg, days_back).await?)
             }
-            None => Ok(Reply::new(
-                "What did you weigh, in kg? Just send the number, like 62.3.",
-            )),
+            None => Ok(Reply::new(format!(
+                "What did you weigh? Just send the number, like {}.",
+                weigh_in::example(member.units)
+            ))),
         },
-        Intent::Meal => meal::log(ai, connection, member, subject, photo).await,
+        Intent::Meal if photo.is_some() && !member.reads_photos && subject.text.trim().is_empty() => {
+            Ok(Reply::new(PHOTOS_OFF))
+        }
+        Intent::Meal => meal::log(ai, connection, member, subject, photo.filter(|_| member.reads_photos)).await,
         Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
         Intent::Today => {
             let today = Today::of(member).await?;
@@ -376,12 +387,15 @@ async fn act(
         }
         Intent::Correction => correction::correct(ai, connection, member, subject).await,
         Intent::CheckIn => check_in::schedule(ai, connection, member, subject).await,
+        Intent::TrainingPlan if !member.edits_plan_from_chat && TrainingPlan::current(member.id).await?.is_some() => {
+            Ok(Reply::new(PLAN_EDITS_OFF))
+        }
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
         Intent::Suggestion => suggestion::suggest(ai, connection, member, replying_to).await,
         Intent::DailyTarget => daily_target::change(ai, connection, member, subject).await,
-        Intent::SmallTalk => chat(ai, connection, member.id, replying_to, &subject.text).await,
+        Intent::SmallTalk => chat(ai, connection, member, replying_to, &subject.text).await,
     }
 }
 
@@ -389,12 +403,13 @@ async fn act(
 async fn chat(
     ai: &dyn AiClient,
     connection: &AiConnection,
-    member_id: i64,
+    member: &User,
     replying_to: i64,
     text: &str,
 ) -> Result<Reply, Failure> {
+    let member_id = member.id;
     let generation = Generation {
-        system: coach(&Memory::of(member_id).await?),
+        system: for_member(COACH.into(), member, &Memory::of(member_id).await?),
         messages: vec![ai::Message::user(text)],
         tools: Vec::new(),
     };
@@ -452,12 +467,25 @@ async fn record_usage(
     .await
 }
 
-fn coach(memories: &[Memory]) -> String {
-    with_memories(COACH.into(), memories)
-}
-
-/// Adds the Member's Memories to a system prompt, so every answer respects them.
-fn with_memories(mut system: String, memories: &[Memory]) -> String {
+/// Adds what every coach reply follows to a system prompt: the Member's language and units, their coaching
+/// instructions when they use them, and their Memories, so every answer respects them.
+fn for_member(mut system: String, member: &User, memories: &[Memory]) -> String {
+    system.push_str(&format!(
+        "\n\nReply in {}, whatever language the Member writes in. Give weights and heights in {}; the app stores \
+         kilograms, so convert.",
+        member.language.name(),
+        member.units.describe()
+    ));
+    if member.uses_instructions {
+        if !member.about_me.is_empty() {
+            system.push_str("\n\nAbout the Member, in their words: ");
+            system.push_str(&member.about_me);
+        }
+        if !member.coach_style.is_empty() {
+            system.push_str("\n\nHow the Member wants you to talk: ");
+            system.push_str(&member.coach_style);
+        }
+    }
     if !memories.is_empty() {
         system.push_str("\n\n");
         system.push_str(MEMORIES);

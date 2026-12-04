@@ -1,7 +1,7 @@
 //! Answers a Member's question about their own history from real Entries: the main model calls the read-only
 //! data tools until it has the numbers, then writes the reply.
 
-use super::{Failure, Reply, data, live, record_usage, with_memories};
+use super::{Failure, Reply, data, for_member, live, record_usage};
 use crate::ai::{self, AiClient, Generation};
 use crate::day;
 use crate::models::{AiConnection, Memory, User};
@@ -19,7 +19,7 @@ pub async fn question(
     let credentials = connection.credentials();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let mut generation = Generation {
-        system: with_memories(instructions(member)?, &Memory::of(member.id).await?),
+        system: for_member(instructions(member)?, member, &Memory::of(member.id).await?),
         messages: vec![ai::Message::user(text)],
         tools: data::tools(),
     };
@@ -66,8 +66,7 @@ Use the tools to look up every number you give, and never estimate, guess or inv
 When a tool finds nothing, say plainly that there isn't enough logged to answer, and what to log. \
 Weigh-ins, Meals and Food Items, Workouts with their sets, and the Training Plan can all be looked up. \
 Turn words like \"yesterday\" or \"last week\" into Days counted back from today. \
-Answer in one to three short sentences, in the language the Member wrote in, with weights in kg to one decimal \
-and calories and protein as whole numbers.",
+Answer in one to three short sentences, with weights to one decimal and calories and protein as whole numbers.",
         weekday = today.strftime("%A"),
     ))
 }

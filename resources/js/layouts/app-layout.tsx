@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/app/app-sidebar';
 import { WorkPanel } from '@/components/app/work-panel';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { applyAppearance, useAppearance } from '@/lib/appearance';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
  */
 export function AppLayout({ title, subtitle, actions, workPanel, children }: Props) {
     const [panelOpen, setPanelOpen] = useRemembered('gainsmith.work-panel');
+    const appearance = useAppearance();
+    useEffect(() => applyAppearance(appearance), [appearance]);
 
     return (
         <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-svh min-h-0">

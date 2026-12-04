@@ -2,12 +2,14 @@ import type { ReactNode } from 'react';
 
 import { SetRow, SetRows } from '@/components/cards/set-row';
 import { setsLabel, weekdayShort, type DayOutline } from '@/components/plan/types';
+import { useUnits } from '@/lib/units';
 
 /**
  * A plan's Planned Days: the first day open with its SetRows, the rest as one row each. `action` puts a
  * button, such as Edit, at the end of a day's row.
  */
 export function PlanDays({ days, action }: { days: DayOutline[]; action?: (day: DayOutline) => ReactNode }) {
+    const units = useUnits();
     const [first, ...rest] = days;
     if (!first) return null;
 
@@ -22,7 +24,12 @@ export function PlanDays({ days, action }: { days: DayOutline[]; action?: (day: 
                 </div>
                 <SetRows>
                     {first.exercises.map((exercise, index) => (
-                        <SetRow key={index} exercise={exercise.name} sets={setsLabel(exercise)} status="planned" />
+                        <SetRow
+                            key={index}
+                            exercise={exercise.name}
+                            sets={setsLabel(exercise, units)}
+                            status="planned"
+                        />
                     ))}
                 </SetRows>
             </div>

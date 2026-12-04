@@ -5,20 +5,23 @@ import { useState } from 'react';
 import { weekdayShort, type DayOutline, type ExerciseTarget } from '@/components/plan/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { formatLoad, loadToKg, type Units, useUnits, weightUnit } from '@/lib/units';
 
 type Row = { name: string; sets: string; reps: string; weight_kg: string };
 
-const toRow = (exercise: ExerciseTarget): Row => ({
+/** The weight field holds the Member's unit; it goes back to kg on save. */
+const toRow = (exercise: ExerciseTarget, units: Units): Row => ({
     name: exercise.name,
     sets: String(exercise.sets),
     reps: String(exercise.reps),
-    weight_kg: exercise.weight_kg === null ? '' : String(exercise.weight_kg),
+    weight_kg: exercise.weight_kg === null ? '' : formatLoad(exercise.weight_kg, units).replace(/,/g, ''),
 });
 
 /** Fixes one Planned Day before the plan is saved: its name and each exercise's sets, reps and weight. */
 export function DayEditor({ day, onDone }: { day: DayOutline; onDone: () => void }) {
     const [name, setName] = useState(day.name);
-    const [rows, setRows] = useState(() => day.exercises.map(toRow));
+    const units = useUnits();
+    const [rows, setRows] = useState(() => day.exercises.map((exercise) => toRow(exercise, units)));
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
 
@@ -34,7 +37,8 @@ export function DayEditor({ day, onDone }: { day: DayOutline; onDone: () => void
                     name: row.name,
                     sets: Number(row.sets),
                     reps: Number(row.reps),
-                    weight_kg: row.weight_kg.trim() === '' ? null : Number(row.weight_kg.replace(',', '.')),
+                    weight_kg:
+                        row.weight_kg.trim() === '' ? null : loadToKg(Number(row.weight_kg.replace(',', '.')), units),
                 })),
             },
             {
@@ -61,6 +65,7 @@ export function DayEditor({ day, onDone }: { day: DayOutline; onDone: () => void
                     <Fields
                         key={index}
                         row={row}
+                        units={units}
                         onChange={(field, value) => change(index, field, value)}
                         onRemove={
                             rows.length > 1
@@ -96,10 +101,12 @@ export function DayEditor({ day, onDone }: { day: DayOutline; onDone: () => void
 
 function Fields({
     row,
+    units,
     onChange,
     onRemove,
 }: {
     row: Row;
+    units: Units;
     onChange: (field: keyof Row, value: string) => void;
     onRemove?: () => void;
 }) {
@@ -126,7 +133,7 @@ function Fields({
                 <NumberField label="Sets" value={row.sets} onChange={(value) => onChange('sets', value)} />
                 <NumberField label="Reps" value={row.reps} onChange={(value) => onChange('reps', value)} />
                 <NumberField
-                    label="kg"
+                    label={weightUnit(units)}
                     placeholder="BW"
                     decimal
                     value={row.weight_kg}

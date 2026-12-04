@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Failure, Reply, meal, with_memories};
+use super::{Failure, Reply, for_member, meal};
 use crate::ai::{self, AiClient, Generation, Tool};
 use crate::day;
 use crate::models::{AiConnection, AiUsage, Card, Memory, Purpose, Slot, SuggestedFood, SuggestionCard, User};
@@ -35,8 +35,9 @@ pub async fn suggest(
     let pace = today.pace_at(now, &member.time_zone)?;
     let memories = Memory::of(member.id).await?;
     let generation = Generation {
-        system: with_memories(
+        system: for_member(
             instructions(&today, slot, &day::clock(now, &member.time_zone)?),
+            member,
             &memories,
         ),
         messages: vec![ai::Message::user("What should I eat next?")],

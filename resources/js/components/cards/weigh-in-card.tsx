@@ -3,6 +3,7 @@ import NumberFlow from '@number-flow/react';
 import { CardShell, UndoButton } from '@/components/cards/card-shell';
 import type { WeighInCardData } from '@/components/thread/types';
 import { useArrival } from '@/hooks/use-arrival';
+import { useUnits, weightUnit, weightValue } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 const kg = { maximumFractionDigits: 1 } as const;
@@ -12,9 +13,12 @@ const kg = { maximumFractionDigits: 1 } as const;
  * rolls its numbers in with number-flow; Cards already in the Thread show them still.
  */
 export function WeighInCard({ card, fresh = false }: { card: WeighInCardData; fresh?: boolean }) {
-    const weight = useArrival(card.weight_kg, fresh);
-    const change = useArrival(card.change_week ?? 0, fresh);
-    const average = useArrival(card.average_7d, fresh);
+    const units = useUnits();
+    const unit = weightUnit(units);
+    const weight = useArrival(weightValue(card.weight_kg, units), fresh);
+    const change = useArrival(weightValue(card.change_week ?? 0, units), fresh);
+    const average = useArrival(weightValue(card.average_7d, units), fresh);
+    const pounds = Math.round(weight);
 
     return (
         <CardShell
@@ -24,8 +28,23 @@ export function WeighInCard({ card, fresh = false }: { card: WeighInCardData; fr
         >
             <div className="flex items-baseline justify-between gap-2">
                 <div className="font-display text-4xl leading-none font-semibold tracking-tight tabular-nums">
-                    <NumberFlow value={weight} format={kg} />
-                    <small className="ml-1 text-lg font-medium tracking-normal text-muted-foreground">kg</small>
+                    {units === 'stone' ? (
+                        <>
+                            <NumberFlow value={Math.floor(pounds / 14)} />
+                            <small className="mr-2 ml-1 text-lg font-medium tracking-normal text-muted-foreground">
+                                st
+                            </small>
+                            <NumberFlow value={pounds % 14} />
+                            <small className="ml-1 text-lg font-medium tracking-normal text-muted-foreground">lb</small>
+                        </>
+                    ) : (
+                        <>
+                            <NumberFlow value={weight} format={kg} />
+                            <small className="ml-1 text-lg font-medium tracking-normal text-muted-foreground">
+                                {unit}
+                            </small>
+                        </>
+                    )}
                 </div>
                 {card.change_week !== null && (
                     <span
@@ -37,13 +56,13 @@ export function WeighInCard({ card, fresh = false }: { card: WeighInCardData; fr
                         <NumberFlow
                             value={change}
                             format={{ ...kg, signDisplay: 'exceptZero' }}
-                            suffix=" kg this week"
+                            suffix={` ${unit} this week`}
                         />
                     </span>
                 )}
             </div>
             <span className="text-xs text-muted-foreground">
-                7-day average <NumberFlow value={average} format={kg} suffix=" kg" />
+                7-day average <NumberFlow value={average} format={kg} suffix={` ${unit}`} />
             </span>
         </CardShell>
     );

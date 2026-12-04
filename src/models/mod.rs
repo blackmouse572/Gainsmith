@@ -33,7 +33,7 @@ pub use training_plan::{
     DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,
     TrainingPlan, weekday_name, weekday_of, weekday_short,
 };
-pub use user::{User, UserFactory};
+pub use user::{Appearance, Language, Units, User, UserFactory, WeekStart, kilograms, pounds};
 pub use weekly_review::{Proposal, ReviewStatus, WeeklyReview};
 pub use weigh_in::WeighIn;
 pub use workout::{Workout, WorkoutSet};

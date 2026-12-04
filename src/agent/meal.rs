@@ -204,7 +204,7 @@ async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Resu
     if let (true, Some(slot)) = (days_back > 0, named) {
         eaten_at = usual_time(slot, day, &member.time_zone)?;
     }
-    let follow_up = draft.follow_up();
+    let follow_up = draft.follow_up().filter(|_| member.asks_when_unsure);
 
     let (meal, items, activity) = db::transaction(async |_tx| {
         let meal = create!(Meal {

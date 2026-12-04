@@ -10,7 +10,7 @@ use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
     training_plan, training_plan_confirmation,
 };
-use crate::http::handlers::settings::{account, ai_providers, quiet_hours, target_suggestions, targets};
+use crate::http::handlers::settings::{account, ai_providers, preferences, quiet_hours, target_suggestions, targets};
 use crate::http::handlers::thread::{messages, photos};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::weekly_reviews::proposal;
@@ -80,6 +80,8 @@ pub fn routes(route: &mut Router) {
             route.delete("/memories/{memory}", memories::destroy);
             route.get("/activity", activity::index);
             route.get("/settings", settings::show);
+            route.get("/settings/preferences", preferences::show);
+            route.put("/settings/preferences", preferences::update);
             route.get("/settings/ai", ai_providers::show);
             route.get("/settings/account", account::show);
             route.get("/settings/targets", targets::show);

@@ -8,6 +8,7 @@ import { PlanDays } from '@/components/plan/plan-days';
 import { Button } from '@/components/ui/button';
 import type { PlanOutline } from '@/components/plan/types';
 import { formatNumber } from '@/lib/format';
+import { formatHeight, useUnits, weightUnit, weightValue } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 /** One Context section: a small uppercase heading with an optional count and action, then its content. */
@@ -77,6 +78,8 @@ function Row({ title, meta, onEdit, label }: { title: string; meta: string; onEd
 
 interface Cell {
     value: number;
+    /** Shown as is instead of a rolling number, for "5 ft 8 in". */
+    text?: string;
     suffix?: string;
     signed?: boolean;
     label: string;
@@ -84,24 +87,36 @@ interface Cell {
 
 /** Body stats as a grid of figures that roll to new values (NumberFlow): four on the page, three compact in the WorkPanel. */
 export function BodyGrid({ body, compact = false }: { body: Body; compact?: boolean }) {
+    const units = useUnits();
+    const unit = weightUnit(units);
+    const inUnits = (kg: number) => Math.round(weightValue(kg, units) * 10) / 10;
     const averaged = body.weigh_ins_this_week > 1;
-    const change = Math.round((body.weight_kg - body.started_kg) * 10) / 10;
+    const change = inUnits(body.weight_kg - body.started_kg);
+    const height =
+        units === 'metric'
+            ? { value: body.height_cm, suffix: ' cm' }
+            : { value: body.height_cm, text: formatHeight(body.height_cm, units) };
 
     const cells: Cell[] = compact
         ? [
-              { value: body.weight_kg, label: averaged ? 'kg · 7-day avg' : 'kg · latest' },
-              { value: body.height_cm, label: 'cm' },
-              { value: body.goal_weight_kg, label: 'kg goal' },
+              { value: inUnits(body.weight_kg), label: averaged ? `${unit} · 7-day avg` : `${unit} · latest` },
+              units === 'metric' ? { value: body.height_cm, label: 'cm' } : { ...height, label: 'Height' },
+              { value: inUnits(body.goal_weight_kg), label: `${unit} goal` },
           ]
         : [
               {
-                  value: body.weight_kg,
-                  suffix: ' kg',
+                  value: inUnits(body.weight_kg),
+                  suffix: ` ${unit}`,
                   label: averaged ? '7-day average' : `Latest Weigh-in · ${shortDate(body.weighed_at)}`,
               },
-              { value: body.height_cm, suffix: ' cm', label: 'Height' },
-              { value: change, suffix: ' kg', signed: true, label: `Since you started, ${shortDate(body.started_at)}` },
-              { value: body.goal_weight_kg, suffix: ' kg', label: 'Goal' },
+              { ...height, label: 'Height' },
+              {
+                  value: change,
+                  suffix: ` ${unit}`,
+                  signed: true,
+                  label: `Since you started, ${shortDate(body.started_at)}`,
+              },
+              { value: inUnits(body.goal_weight_kg), suffix: ` ${unit}`, label: 'Goal' },
           ];
 
     return (
@@ -122,11 +137,13 @@ export function BodyGrid({ body, compact = false }: { body: Body; compact?: bool
                             compact ? 'text-lg' : 'text-xl',
                         )}
                     >
-                        <NumberFlow
-                            value={cell.value}
-                            suffix={cell.suffix}
-                            format={{ maximumFractionDigits: 1, signDisplay: cell.signed ? 'exceptZero' : 'auto' }}
-                        />
+                        {cell.text ?? (
+                            <NumberFlow
+                                value={cell.value}
+                                suffix={cell.suffix}
+                                format={{ maximumFractionDigits: 1, signDisplay: cell.signed ? 'exceptZero' : 'auto' }}
+                            />
+                        )}
                     </dd>
                     <dt className="order-last text-xs text-muted-foreground">{cell.label}</dt>
                 </div>
