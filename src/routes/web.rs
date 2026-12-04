@@ -18,7 +18,7 @@ use crate::http::handlers::training_plans::{self, confirmation as plan_confirmat
 use crate::http::handlers::weekly_reviews::proposal;
 use crate::http::handlers::{
     activity, check_ins, context, daily_target as edit_target, exercises, food_items, memories, onboarding, progress,
-    registration, session, settings, suggested_meals, thread,
+    registration, search, session, settings, suggested_meals, thread,
 };
 use crate::http::middleware::ensure_onboarded;
 
@@ -84,6 +84,7 @@ pub fn routes(route: &mut Router) {
             route.put("/memories/{memory}", memories::update);
             route.delete("/memories/{memory}", memories::destroy);
             route.get("/activity", activity::index);
+            route.get("/search", search::index);
             route.get("/settings", settings::show);
             route.get("/settings/preferences", preferences::show);
             route.put("/settings/preferences", preferences::update);
