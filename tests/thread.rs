@@ -3,9 +3,10 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, FakeCall, Generated, JEV, Provider};
+use app::jobs::ProcessMessage;
 use app::models::{Activity, AiConnection, Author, Card, Intent, Message, Status, User, WeighIn};
 use laravel::broadcast;
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
@@ -301,6 +302,30 @@ async fn messages_need_text(app: Application) -> laravel::Result<()> {
         .await
         .assert_redirect_back_with_errors(&["text"]);
     assert_eq!(Message::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_message_the_job_gives_up_on_shows_a_failed_reply(_app: Application) -> laravel::Result<()> {
+    let member = onboarded_member().await?;
+    let message = create!(Message {
+        user_id: member.id,
+        author: Author::Member,
+        text: "2 bowls of rice and pork",
+        status: Status::Pending,
+    })
+    .await?;
+
+    ProcessMessage { message }.give_up().await?;
+
+    let asked = Message::first_where(Message::text.eq("2 bowls of rice and pork"))
+        .await?
+        .expect("member message");
+    assert_eq!(asked.status, Status::Failed);
+    let reply = reply_to("2 bowls of rice and pork").await?;
+    assert_eq!(reply.author, Author::Agent);
+    assert_eq!(reply.status, Status::Failed);
 
     Ok(())
 }

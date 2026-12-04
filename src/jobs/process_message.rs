@@ -26,9 +26,30 @@ impl ProcessMessage {
 
         Ok(())
     }
+
+    /// Ends a message the job could not answer, so the Thread shows a failed reply instead of working forever.
+    pub async fn give_up(self) -> laravel::Result<()> {
+        let mut message = self.message;
+        if message.status != Status::Pending {
+            return Ok(());
+        }
+
+        create!(Message {
+            user_id: message.user_id,
+            author: Author::Agent,
+            text: "Something went wrong on my side while answering this. Send it again in a moment.",
+            status: Status::Failed,
+            reply_to_id: Some(message.id),
+        })
+        .await?;
+        update!(message { status: Status::Failed }).await?;
+
+        live::updated(message.user_id, message.id).await
+    }
 }
 
-#[job(name = "thread.process_message")]
+// A reply can take the decision model, the main model and a tool loop, which slow models stretch past a minute.
+#[job(name = "thread.process_message", timeout = 5.minutes())]
 impl ProcessMessage {
     async fn handle(self, ai: Inject<dyn AiClient>) -> laravel::Result<()> {
         let mut message = self.message;
@@ -51,5 +72,9 @@ impl ProcessMessage {
         update!(message { status, awaiting_key }).await?;
 
         live::updated(member.id, message.id).await
+    }
+
+    async fn failed(self, _error: &laravel::Error) -> laravel::Result<()> {
+        self.give_up().await
     }
 }
