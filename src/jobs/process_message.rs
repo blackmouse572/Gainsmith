@@ -89,8 +89,9 @@ impl ProcessMessage {
         let reply = loop {
             fold_steers(&message).await?;
             let asked = with_steers(&message).await?;
+            // The agent's future is deep, so it lives on the heap rather than the worker's stack...
             task::select! {
-                reply = agent::respond(&*ai, &member, &asked) => break reply?,
+                reply = Box::pin(agent::respond(&*ai, &member, &asked)) => break reply?,
                 interruption = interrupted(&message) => match interruption? {
                     Interruption::Stopped => return live::updated(member.id, message.id).await,
                     Interruption::Steered => live::updated(member.id, message.id).await?,
