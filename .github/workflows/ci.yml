@@ -43,6 +43,40 @@ jobs:
             - name: Test
               run: cargo test
 
+    postgres:
+        # Production runs on Laravel Cloud's Serverless Postgres, so the suite must pass there too.
+        name: Rust on Postgres
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:17
+                env:
+                    POSTGRES_PASSWORD: postgres
+                    POSTGRES_DB: gainsmith_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd pg_isready
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/gainsmith_test
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  cache-on-failure: true
+
+            - name: Test
+              run: cargo test
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
