@@ -1,6 +1,9 @@
 mod cards;
 pub mod messages;
 pub mod photos;
+pub mod reactions;
+pub mod retries;
+pub mod stops;
 
 use laravel::auth::Authenticated;
 use laravel::head::{self, Head};
@@ -29,6 +32,7 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
             .and_then(|connection| connection.main_model),
         channel: crate::agent::live::channel(member.id),
         time_zone: member.time_zone.clone(),
+        reactions: reactions::REACTIONS,
     };
 
     let context = Context::of(member.id).await?;
@@ -41,6 +45,7 @@ struct Composer {
     model: Option<String>,
     channel: String,
     time_zone: String,
+    reactions: [&'static str; 6],
 }
 
 /// A Check-in replaced by a newer one of the same kind before the Member answered leaves the Thread.

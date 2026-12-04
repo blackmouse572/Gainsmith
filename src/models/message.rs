@@ -25,6 +25,10 @@ pub struct Message {
     /// The provider refused the Member's key; the message runs again once the key works.
     #[default]
     pub awaiting_key: bool,
+    /// A message sent while the agent worked on this one, folded into its turn instead of queued behind it.
+    pub steers_id: Option<i64>,
+    /// The Member's emoji on this message.
+    pub reaction: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -52,6 +56,36 @@ impl Message {
             .get()
             .await
     }
+
+    /// The Member's message the agent is still working on, which a new message steers instead of queueing.
+    pub async fn running_of(member_id: i64) -> laravel::Result<Option<Self>> {
+        Self::query()
+            .filter(Self::user_id.eq(member_id))
+            .filter(Self::author.eq(Author::Member))
+            .filter(Self::status.eq(Status::Pending))
+            .filter(Self::steers_id.is_null())
+            .order_by(Self::id.desc())
+            .first()
+            .await
+    }
+
+    /// The messages sent to steer this one, oldest first, in any status.
+    pub async fn steers(&self) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::steers_id.eq(self.id))
+            .order_by(Self::id.asc())
+            .get()
+            .await
+    }
+
+    /// The agent's replies to this message.
+    pub async fn replies(&self) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::reply_to_id.eq(self.id))
+            .filter(Self::author.eq(Author::Agent))
+            .get()
+            .await
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -67,6 +101,8 @@ pub enum Status {
     Pending,
     Done,
     Failed,
+    /// The Member stopped the agent before it replied.
+    Stopped,
 }
 
 /// What a Member message is about (ADR 0002).

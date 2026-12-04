@@ -1,4 +1,4 @@
-import { ArrowUp, Calendar, Camera, Cpu, Xmark } from '@gravity-ui/icons';
+import { ArrowUp, Calendar, Camera, Cpu, StopFill, Xmark } from '@gravity-ui/icons';
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -6,26 +6,33 @@ import { cn } from '@/lib/utils';
 /**
  * The Thread composer: a raised box with an attached photo, the message field, the photo button and send, on a
  * muted tray that says which Day the log goes to and which model replies. With a photo, the text is its caption.
+ * While the agent works, an empty composer's send button is Stop, and a typed message steers the reply.
  */
 export function Composer({
     model,
     sending,
+    working = false,
     error,
     onSend,
+    onStop,
 }: {
     model: string | null;
     sending: boolean;
+    working?: boolean;
     error?: string;
     onSend: (text: string, photo?: File) => void;
+    onStop?: () => void;
 }) {
     const [text, setText] = useState('');
     const [photo, setPhoto] = useState<File>();
     const preview = usePreview(photo);
     const picker = useRef<HTMLInputElement>(null);
     const ready = (text.trim() !== '' || photo !== undefined) && !sending;
+    const stoppable = working && !ready && !sending && onStop !== undefined;
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
+        if (stoppable && event?.type === 'submit') return onStop();
         if (!ready) return;
         onSend(text.trim(), photo);
         setText('');
@@ -90,21 +97,27 @@ export function Composer({
                         maxLength={2000}
                         onChange={(event) => setText(event.target.value)}
                         onKeyDown={sendOnEnter}
-                        placeholder={photo ? 'Add a note, like "ate about 3/4"…' : 'Log a meal, weight or set…'}
+                        placeholder={
+                            photo
+                                ? 'Add a note, like "ate about 3/4"…'
+                                : working
+                                  ? 'Add to this, or change what you asked…'
+                                  : 'Log a meal, weight or set…'
+                        }
                         className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none bg-transparent py-2 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
                     />
                     <button
                         type="submit"
-                        aria-label="Send"
-                        disabled={!ready}
+                        aria-label={stoppable ? 'Stop' : 'Send'}
+                        disabled={!ready && !stoppable}
                         className={cn(
                             'mb-1.5 grid size-8 shrink-0 place-items-center rounded-full transition-colors',
-                            ready
+                            ready || stoppable
                                 ? 'bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,.18),0_1px_2px_rgba(0,0,0,.2)]'
                                 : 'bg-secondary text-muted-foreground',
                         )}
                     >
-                        <ArrowUp className="size-4" />
+                        {stoppable ? <StopFill className="size-3.5" /> : <ArrowUp className="size-4" />}
                     </button>
                 </div>
             </div>
