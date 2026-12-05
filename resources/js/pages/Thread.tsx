@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useEcho } from '@laravel/echo-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -41,6 +41,7 @@ export default function Thread({ messages, composer, context }: Props) {
         minute: '2-digit',
         timeZone: composer.time_zone,
     });
+    const suggestsMeals = usePage<{ member: { suggests_meals: boolean } }>().props.member.suggests_meals;
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string>();
     const [upload, setUpload] = useState<Upload>();
@@ -208,6 +209,7 @@ export default function Thread({ messages, composer, context }: Props) {
                                             text={message.text}
                                             actions={
                                                 message.cards[0].kind === 'pace' &&
+                                                suggestsMeals &&
                                                 message === last && (
                                                     <Button
                                                         variant="outline"

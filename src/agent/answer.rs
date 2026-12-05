@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Failure, Reply, data, live, record_usage, with_memories};
+use super::{Failure, Reply, data, for_member, live, record_usage};
 use crate::ai::{self, AiClient, Credentials, Generation, Provider, Source, Tool, ToolCall};
 use crate::day;
 use crate::models::{AiConnection, AiUsage, Memory, Purpose, User};
@@ -33,7 +33,7 @@ pub async fn question(
         tools.push(research_tool());
     }
     let mut generation = Generation {
-        system: with_memories(instructions(member, &search)?, &Memory::of(member.id).await?),
+        system: for_member(instructions(member, &search)?, member, &Memory::of(member.id).await?),
         messages: vec![ai::Message::user(text)],
         tools,
         web_search: matches!(search, Search::Built),
@@ -198,7 +198,7 @@ Member asks for something current."
     };
 
     Ok(format!(
-        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. {PERSONALITY} \
+        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
 Today is {weekday} {today}; a Day runs from 4 AM to 4 AM. \
 When the Member asks about their own history, use the data tools to look up every number you give about them, \
 and never estimate, guess or invent one. When a tool finds nothing, say plainly that there isn't enough logged to \
@@ -206,11 +206,10 @@ answer, and what to log. Weigh-ins, Meals and Food Items, Workouts with their se
 looked up. Turn words like \"yesterday\" or \"last week\" into Days counted back from today. \
 When the Member asks for advice or to look something up, give practical, evidence-based advice for gaining weight \
 and muscle, and check their logs first when that makes it more useful. {web} \
-Write in the language the Member wrote in, with weights in kg to one decimal and calories and protein as whole \
+Give weights to one decimal and calories and protein as whole \
 numbers. Keep a simple question to one to three short sentences. For advice or research, use Markdown: a short \
 answer first, then bullet points, **bold** for the key numbers, and a small table only when comparing options. \
 Never write more than about 200 words.",
         weekday = today.strftime("%A"),
-        PERSONALITY = super::PERSONALITY,
     ))
 }

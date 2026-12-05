@@ -3,7 +3,8 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, FakeCall, Generated, ToolCall};
-use app::models::{Action, Activity, Card, Exercise, Message, User, Workout, WorkoutCard, WorkoutSet};
+use app::models::{Action, Activity, Card, Exercise, Language, Message, User, Workout, WorkoutCard, WorkoutSet};
+use laravel::model::update;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -93,6 +94,14 @@ fn reads(exercises: &[(&str, &str, Sets)], note: Option<&str>, reply: Option<&st
         }],
         ..Generated::default()
     }
+}
+
+/// A Member who has set Vietnamese as their language.
+async fn vietnamese_member() -> laravel::Result<User> {
+    let mut member = onboarded_member().await?;
+    update!(member { language: Language::Vi }).await?;
+
+    Ok(member)
 }
 
 fn decisions(ai: &FakeAi) -> usize {
@@ -501,7 +510,7 @@ async fn the_sets_sent_next_fill_in_the_same_workout(app: Application) -> larave
             ))
             .decides("new", 0.95),
     );
-    let member = onboarded_member().await?;
+    let member = vietnamese_member().await?;
     send(&app, &member, JADENS_LIST).await;
 
     send(&app, &member, "đẩy ngực 50x8x3").await;
@@ -556,7 +565,7 @@ async fn nothing_readable_gets_a_friendly_nudge_in_the_members_language(app: App
                 ..Generated::default()
             }),
     );
-    let member = onboarded_member().await?;
+    let member = vietnamese_member().await?;
 
     send(&app, &member, "nay tập mệt quá").await;
     send(&app, &member, "tập xong rồi").await;

@@ -17,6 +17,7 @@ import { WeightChart } from '@/components/progress/weight-chart';
 import { buttonVariants } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AppLayout } from '@/layouts/app-layout';
+import { formatBodyWeight, formatWeight, type Units, useUnits } from '@/lib/units';
 
 const ranges: { value: Range; label: string; span: string }[] = [
     { value: 'week', label: 'Week', span: 'this week' },
@@ -32,6 +33,7 @@ export default function Progress({
     weekly_reviews: WeeklyReviewCardData[];
 }) {
     const { range, today, weight, eating, strength } = progress;
+    const units = useUnits();
     const [chosen, setChosen] = useState<number>();
     const selected = strength.find((exercise) => exercise.id === chosen) ?? strength[0];
     const firstDay = weight.days[0]?.day;
@@ -58,9 +60,9 @@ export default function Progress({
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="flex flex-col gap-1">
                         <h2 className="font-display text-2xl leading-tight font-semibold tracking-tight text-balance lg:text-[28px]">
-                            {headline(progress)}
+                            {headline(progress, units)}
                         </h2>
-                        <p className="text-sm text-pretty text-muted-foreground">{subline(progress)}</p>
+                        <p className="text-sm text-pretty text-muted-foreground">{subline(progress, units)}</p>
                     </div>
                     <Tabs value={range} onValueChange={(value) => changeRange(value as Range)}>
                         <TabsList className="h-10! rounded-xl p-1">
@@ -89,7 +91,7 @@ export default function Progress({
     );
 }
 
-function headline({ range, weight }: ProgressData) {
+function headline({ range, weight }: ProgressData, units: Units) {
     if (weight.weigh_ins === 0) {
         return 'Your progress starts with your first Weigh-in';
     }
@@ -101,22 +103,24 @@ function headline({ range, weight }: ProgressData) {
     if (Math.abs(change) < 0.1) {
         return `Holding steady ${span}`;
     }
-    return `${change > 0 ? 'Up' : 'Down'} ${Math.abs(change).toFixed(1)} kg ${span}`;
+    return `${change > 0 ? 'Up' : 'Down'} ${formatWeight(Math.abs(change), units)} ${span}`;
 }
 
-function subline({ weight }: ProgressData) {
+function subline({ weight }: ProgressData, units: Units) {
     if (weight.average_kg === null) {
         const toGo = Math.max(WEIGH_INS_FOR_AN_AVERAGE - weight.weigh_ins, 0);
         return toGo > 0
             ? `Charts fill in as you log. ${toGo} more ${toGo === 1 ? 'Weigh-in' : 'Weigh-ins'} and your trend appears; just talk to the Thread.`
             : 'Weigh in again this week and your 7-day average appears.';
     }
-    const parts = [`7-day average ${weight.average_kg.toFixed(1)} kg`];
+    const parts = [`7-day average ${formatBodyWeight(weight.average_kg, units)}`];
     if (weight.week_change_kg !== null) {
-        parts.push(`${signedKg(weight.week_change_kg)} on last week`);
+        parts.push(`${signedKg(weight.week_change_kg, units)} on last week`);
     }
     if (weight.pace_kg !== null && weight.goal_kg !== null) {
-        parts.push(`target pace ${signedKg(weight.pace_kg)} a week toward ${weight.goal_kg} kg`);
+        parts.push(
+            `target pace ${signedKg(weight.pace_kg, units)} a week toward ${formatBodyWeight(weight.goal_kg, units)}`,
+        );
     }
     return `${parts.join(', ')}.`;
 }

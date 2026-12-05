@@ -1,7 +1,9 @@
 import { ArrowRightFromSquare, Magnifier, Plus } from '@gravity-ui/icons';
 import { Link, usePage } from '@inertiajs/react';
+import { useCallback, useState } from 'react';
 
 import { BrandMark } from '@/components/app/brand-mark';
+import { SearchDialog, useSearchShortcut } from '@/components/app/search-dialog';
 import { destinations, isActive } from '@/components/app/nav';
 import { Kbd } from '@/components/ui/kbd';
 import {
@@ -35,88 +37,97 @@ export function AppSidebar() {
     const today = props.today;
     const { isMobile, setOpenMobile } = useSidebar();
     const closeOnMobile = () => isMobile && setOpenMobile(false);
+    const [searching, setSearching] = useState(false);
+    const openSearch = useCallback(() => {
+        if (isMobile) setOpenMobile(false);
+        setSearching(true);
+    }, [isMobile, setOpenMobile]);
+    useSearchShortcut(openSearch);
 
     return (
-        <Sidebar variant="inset" collapsible="icon">
-            <SidebarHeader>
-                <div className="flex items-center gap-2.5 px-1 pt-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
-                    <BrandMark className="size-7 group-data-[collapsible=icon]:size-6" />
-                    <span className="flex-1 truncate font-display text-base font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
-                        Gainsmith
-                    </span>
-                    <SidebarTrigger className="text-muted-foreground" />
-                </div>
+        <>
+            <SearchDialog open={searching} onOpenChange={setSearching} />
+            <Sidebar variant="inset" collapsible="icon">
+                <SidebarHeader>
+                    <div className="flex items-center gap-2.5 px-1 pt-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
+                        <BrandMark className="size-7 group-data-[collapsible=icon]:size-6" />
+                        <span className="flex-1 truncate font-display text-base font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
+                            Gainsmith
+                        </span>
+                        <SidebarTrigger className="text-muted-foreground" />
+                    </div>
 
-                <SidebarMenu className="mt-2 gap-1">
-                    <SidebarMenuItem>
-                        <SidebarMenuButton
-                            variant="outline"
-                            disabled
-                            tooltip="Search"
-                            className="h-[34px] bg-card text-muted-foreground"
-                        >
-                            <Magnifier />
-                            <span className="flex-1">Search</span>
-                            <Kbd className="group-data-[collapsible=icon]:hidden">⌘K</Kbd>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton
-                            tooltip="Log something"
-                            className="h-[34px] font-medium"
-                            render={<Link href="/" onClick={closeOnMobile} />}
-                        >
-                            <Plus className="text-plate" />
-                            <span>Log something</span>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
-            </SidebarHeader>
+                    <SidebarMenu className="mt-2 gap-1">
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
+                                variant="outline"
+                                onClick={openSearch}
+                                tooltip="Search"
+                                className="h-[34px] bg-card text-muted-foreground"
+                            >
+                                <Magnifier />
+                                <span className="flex-1">Search</span>
+                                <Kbd className="group-data-[collapsible=icon]:hidden">⌘K</Kbd>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
+                                tooltip="Log something"
+                                className="h-[34px] font-medium"
+                                render={<Link href="/" onClick={closeOnMobile} />}
+                            >
+                                <Plus className="text-plate" />
+                                <span>Log something</span>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                </SidebarHeader>
 
-            <SidebarContent>
-                <SidebarGroup>
-                    <SidebarGroupContent>
-                        <SidebarMenu className="gap-0.5">
-                            {destinations.map((destination) => {
-                                const active = isActive(destination, url);
-                                const Icon = active ? destination.activeIcon : destination.icon;
+                <SidebarContent>
+                    <SidebarGroup>
+                        <SidebarGroupContent>
+                            <SidebarMenu className="gap-0.5">
+                                {destinations.map((destination) => {
+                                    const active = isActive(destination, url);
+                                    const Icon = active ? destination.activeIcon : destination.icon;
 
-                                return (
-                                    <SidebarMenuItem key={destination.key}>
-                                        <SidebarMenuButton
-                                            isActive={active}
-                                            tooltip={destination.label}
-                                            aria-current={active ? 'page' : undefined}
-                                            className="h-[34px] font-medium text-muted-foreground hover:text-foreground data-active:text-foreground data-active:shadow-[0_0_0_1px_var(--color-border),0_1px_2px_rgb(0_0_0/0.05)]"
-                                            render={<Link href={destination.href} onClick={closeOnMobile} />}
-                                        >
-                                            <Icon />
-                                            <span>{destination.label}</span>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                );
-                            })}
-                        </SidebarMenu>
-                    </SidebarGroupContent>
-                </SidebarGroup>
+                                    return (
+                                        <SidebarMenuItem key={destination.key}>
+                                            <SidebarMenuButton
+                                                isActive={active}
+                                                tooltip={destination.label}
+                                                aria-current={active ? 'page' : undefined}
+                                                className="h-[34px] font-medium text-muted-foreground hover:text-foreground data-active:text-foreground data-active:shadow-[0_0_0_1px_var(--color-border),0_1px_2px_rgb(0_0_0/0.05)]"
+                                                render={<Link href={destination.href} onClick={closeOnMobile} />}
+                                            >
+                                                <Icon />
+                                                <span>{destination.label}</span>
+                                            </SidebarMenuButton>
+                                        </SidebarMenuItem>
+                                    );
+                                })}
+                            </SidebarMenu>
+                        </SidebarGroupContent>
+                    </SidebarGroup>
 
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-                    <SidebarGroupLabel className="text-[11px] font-semibold tracking-wide uppercase">
-                        Today
-                    </SidebarGroupLabel>
-                    <SidebarGroupContent>
-                        <TodayBars today={today} />
-                    </SidebarGroupContent>
-                </SidebarGroup>
-            </SidebarContent>
+                    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+                        <SidebarGroupLabel className="text-[11px] font-semibold tracking-wide uppercase">
+                            Today
+                        </SidebarGroupLabel>
+                        <SidebarGroupContent>
+                            <TodayBars today={today} />
+                        </SidebarGroupContent>
+                    </SidebarGroup>
+                </SidebarContent>
 
-            {props.member && (
-                <SidebarFooter>
-                    <MemberMenu member={props.member} />
-                </SidebarFooter>
-            )}
-            <SidebarRail />
-        </Sidebar>
+                {props.member && (
+                    <SidebarFooter>
+                        <MemberMenu member={props.member} />
+                    </SidebarFooter>
+                )}
+                <SidebarRail />
+            </Sidebar>
+        </>
     );
 }
 

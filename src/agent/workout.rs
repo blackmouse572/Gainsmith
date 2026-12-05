@@ -13,8 +13,8 @@ use super::{CONFIDENT, Failure, Reply, record_usage};
 use crate::ai::{self, AiClient, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Action, Activity, AiConnection, Card, DayOutline, Exercise, Message, PlannedDay, PlannedProgress, Snapshot,
-    Subject, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
+    Action, Activity, AiConnection, Card, DayOutline, Exercise, Language, Message, PlannedDay, PlannedProgress,
+    Snapshot, Subject, Units, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
 };
 
 const MOST_REPS: i64 = 100;
@@ -38,7 +38,7 @@ Give the sets only when the Member gives them: weight in kg (null for bodyweight
 (\"80x8x3\" is three sets of 80 kg for 8 reps, \"60 for 8, 8, 7\" is three sets of 60 kg). When they only name an \
 exercise, leave its sets empty and never invent any. Put anything that is not a set, such as how it felt, in note.
 
-Write `reply`, what you say back: one or two short sentences in the language the Member wrote in, like an upbeat \
+Write `reply`, what you say back: one or two short sentences, like an upbeat \
 gym buddy with a bit of personality and humour (match their tone, at most one emoji). Say what you logged in plain \
 words. When some exercises have no sets, log them anyway and ask for the sets in one easy question, with an example \
 in their words like \"đẩy ngực 60x10x3\". Never lecture.";
@@ -110,9 +110,9 @@ pub async fn log(
     subject: &Message,
 ) -> Result<Reply, Failure> {
     let (text, message_id) = (subject.text.as_str(), subject.id);
-    let vietnamese = writes_vietnamese(text);
+    let vietnamese = member.language == Language::Vi;
     let plain = match parse(text) {
-        Some(logged) if knows_all(member.id, &logged).await? => Some(logged),
+        Some(logged) if knows_all(member.id, &logged).await? => Some(in_kilograms(logged, member.units, text)),
         _ => None,
     };
     let logged = match plain {
@@ -161,10 +161,16 @@ fn unreadable(vietnamese: bool) -> &'static str {
     }
 }
 
-/// Vietnamese letters, so replies written without a model can answer in the Member's language.
-fn writes_vietnamese(text: &str) -> bool {
-    text.chars()
-        .any(|c| "àáâãèéêìíòóôõùúýăđĩũơưÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝĂĐĨŨƠƯ".contains(c) || ('\u{1EA0}'..='\u{1EF9}').contains(&c))
+/// Plain notation is in the Member's units: pounds unless they are metric or wrote "kg".
+fn in_kilograms(mut logged: Logged, units: Units, text: &str) -> Logged {
+    if units == Units::Metric || text.to_lowercase().contains("kg") {
+        return logged;
+    }
+    for set in logged.exercises.iter_mut().flat_map(|line| line.sets.iter_mut()) {
+        set.weight_kg = set.weight_kg.map(|pounds| (kilograms(pounds) * 100.0).round() / 100.0);
+    }
+
+    logged
 }
 
 /// Plain set notation, one or more Exercises split by new lines or semicolons. `None` when any part is unclear.
@@ -304,6 +310,13 @@ async fn extract(
          days_ago. When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.",
         today.strftime("%A %-d %B %Y")
     );
+    if member.units != Units::Metric {
+        system.push_str(" The Member counts loads in pounds unless they write kg: convert every weight to kg.");
+    }
+    system.push_str(&format!(
+        "\n\nWrite `reply` in {}, whatever language the Member writes in.",
+        member.language.name()
+    ));
     let known: Vec<String> = Exercise::of(member.id)
         .await?
         .into_iter()

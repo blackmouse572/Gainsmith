@@ -24,10 +24,11 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
 
     let target = ShownTarget::of(member.id).await?;
     let suggests_targets = member.suggests_targets;
+    let review_day = member.week_starts.review_day();
 
     Ok(inertia::render(
         "settings/Targets",
-        props! { check_ins, timing, target, suggests_targets },
+        props! { check_ins, timing, target, suggests_targets, review_day },
     ))
 }
 

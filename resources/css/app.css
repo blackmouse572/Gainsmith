@@ -7,6 +7,18 @@
 
 @source '../js';
 
+/* dark: follows the device unless the Member picked Light or Dark in Settings, which sets data-theme on <html>. */
+@custom-variant dark {
+    @media (prefers-color-scheme: dark) {
+        &:where(:root:not([data-theme='light']) *) {
+            @slot;
+        }
+    }
+    &:where([data-theme='dark'] *) {
+        @slot;
+    }
+}
+
 @source not '../../src';
 @source not '../../storage';
 @source not '../../target';
@@ -74,11 +86,25 @@
         color-scheme: light dark;
     }
 
+    html[data-theme='light'] {
+        color-scheme: light;
+    }
+
+    html[data-theme='dark'] {
+        color-scheme: dark;
+    }
+
     body {
         background: var(--color-background);
         color: var(--color-foreground);
         font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
+    }
+
+    /* The app shell is exactly one viewport and its panes scroll themselves, so the page never scrolls.
+       Anything stray (a browser extension's overlay, a classic scrollbar eating the svh) can't add a scrollbar. */
+    body:has([data-slot='sidebar-wrapper']) {
+        overflow: hidden;
     }
 
     :focus-visible {

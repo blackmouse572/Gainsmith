@@ -21,10 +21,15 @@ const css = `/* Generated from the Doop canvas "Gym Tracker" (hLoXT4d5pl) by scr
 ${indent(light)}
 }
 
+/* Dark follows the device unless the Member picked Light or Dark in Settings (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme='light']) {
 ${indent(darkOnly, 8)}
     }
+}
+
+:root[data-theme='dark'] {
+${indent(darkOnly)}
 }
 `;
 

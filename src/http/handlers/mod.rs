@@ -9,6 +9,7 @@ pub mod memories;
 pub mod onboarding;
 pub mod progress;
 pub mod registration;
+pub mod search;
 pub mod session;
 pub mod settings;
 pub mod suggested_meals;

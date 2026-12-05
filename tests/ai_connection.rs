@@ -237,10 +237,6 @@ async fn settings_replace_the_key_and_keep_the_models(app: Application) -> larav
     })
     .await?;
 
-    app.get("/settings")
-        .acting_as(&member)
-        .await
-        .assert_redirect_to("/settings/ai");
     app.get("/settings/ai")
         .acting_as(&member)
         .await

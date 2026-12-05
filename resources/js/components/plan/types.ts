@@ -1,3 +1,5 @@
+import { formatLoad, type Units } from '@/lib/units';
+
 /** One exercise's target on a Planned Day; no weight means bodyweight. */
 export type ExerciseTarget = {
     name: string;
@@ -38,11 +40,8 @@ export function weekdayList(days: DayOutline[]) {
 }
 
 /** "60×8×4" (weight × reps × sets), or "BW×12×3" for bodyweight. */
-export function setsLabel(exercise: ExerciseTarget) {
-    const weight =
-        exercise.weight_kg === null
-            ? 'BW'
-            : new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(exercise.weight_kg);
+export function setsLabel(exercise: ExerciseTarget, units: Units) {
+    const weight = exercise.weight_kg === null ? 'BW' : formatLoad(exercise.weight_kg, units);
 
     return `${weight}×${exercise.reps}×${exercise.sets}`;
 }

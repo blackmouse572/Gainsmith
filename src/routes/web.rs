@@ -10,13 +10,15 @@ use crate::http::handlers::onboarding::{
     ai_connection as onboarding_ai, body_stats, daily_target, food_preferences, pt_target, target_adjustment,
     training_plan, training_plan_confirmation,
 };
-use crate::http::handlers::settings::{account, ai_providers, quiet_hours, target_suggestions, targets};
+use crate::http::handlers::settings::{
+    account, ai_providers, export, meal_photos, preferences, quiet_hours, sessions, target_suggestions, targets,
+};
 use crate::http::handlers::thread::{messages, photos, reactions, retries, stops};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::weekly_reviews::proposal;
 use crate::http::handlers::{
     activity, check_ins, context, daily_target as edit_target, exercises, food_items, memories, onboarding, progress,
-    registration, session, settings, suggested_meals, thread,
+    registration, search, session, settings, suggested_meals, thread,
 };
 use crate::http::middleware::ensure_onboarded;
 
@@ -60,6 +62,9 @@ pub fn routes(route: &mut Router) {
         route.delete("/ai/jev-key", jev_key::destroy);
 
         route.delete("/settings/account", account::destroy);
+        route.put("/settings/account", account::update);
+        route.delete("/settings/devices/{device}", sessions::destroy);
+        route.delete("/settings/devices", sessions::destroy_others);
 
         route.middleware(ensure_onboarded).group(|route| {
             route.get("/", thread::show);
@@ -83,9 +88,14 @@ pub fn routes(route: &mut Router) {
             route.put("/memories/{memory}", memories::update);
             route.delete("/memories/{memory}", memories::destroy);
             route.get("/activity", activity::index);
+            route.get("/search", search::index);
             route.get("/settings", settings::show);
+            route.get("/settings/preferences", preferences::show);
+            route.put("/settings/preferences", preferences::update);
             route.get("/settings/ai", ai_providers::show);
             route.get("/settings/account", account::show);
+            route.get("/settings/export", export::show);
+            route.delete("/settings/meal-photos", meal_photos::destroy);
             route.get("/settings/targets", targets::show);
             route.put("/settings/quiet-hours", quiet_hours::update);
             route.put("/settings/target-suggestions", target_suggestions::update);
