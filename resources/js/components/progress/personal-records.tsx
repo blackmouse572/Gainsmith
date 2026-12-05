@@ -1,6 +1,7 @@
 import { Medal } from '@gravity-ui/icons';
 
 import { Badge } from '@/components/ui/badge';
+import { formatLoad, useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 import { formatDay, type Strength } from './types';
@@ -15,6 +16,7 @@ export function PersonalRecords({
     selected: number | undefined;
     onSelect: (id: number) => void;
 }) {
+    const units = useUnits();
     return (
         <section className="flex flex-col gap-2">
             <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -56,7 +58,7 @@ export function PersonalRecords({
                             <span className="shrink-0 rounded-md border bg-card px-2 py-0.5 font-mono text-xs tabular-nums">
                                 {exercise.best.weight_kg === null
                                     ? `${exercise.best.reps} reps`
-                                    : `${exercise.best.weight_kg}×${exercise.best.reps}`}{' '}
+                                    : `${formatLoad(exercise.best.weight_kg, units)}×${exercise.best.reps}`}{' '}
                                 · {formatDay(exercise.best.day)}
                             </span>
                         </button>

@@ -1,4 +1,4 @@
-use laravel::model::{create, model};
+use laravel::model::{create, model, update};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde::{Deserialize, Serialize};
@@ -72,13 +72,11 @@ impl CheckInKind {
         }
     }
 
-    /// The Weekly Review posts on Sundays; the other built-ins every day.
-    fn default_weekday(self) -> Option<i64> {
-        (self == CheckInKind::WeeklyReview).then_some(SUNDAY)
+    /// The Weekly Review posts on the last Day of the Member's week; the other built-ins every day.
+    fn default_weekday(self, member: &User) -> Option<i64> {
+        (self == CheckInKind::WeeklyReview).then(|| member.week_starts.review_weekday())
     }
 }
-
-const SUNDAY: i64 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -135,7 +133,7 @@ impl CheckIn {
             .into_iter()
             .filter(|kind| !existing.contains(kind))
         {
-            let (time, weekday) = (kind.default_time(), kind.default_weekday());
+            let (time, weekday) = (kind.default_time(), kind.default_weekday(member));
             create!(CheckIn {
                 user_id: member.id,
                 kind,
@@ -154,6 +152,23 @@ impl CheckIn {
             })
             .await?;
         }
+
+        Ok(())
+    }
+
+    /// Moves the Weekly Review to the last Day of the Member's week, after they change when it starts.
+    pub async fn follow_week_start(member: &User) -> laravel::Result<()> {
+        let review = Self::query()
+            .filter(Self::user_id.eq(member.id))
+            .filter(Self::kind.eq(CheckInKind::WeeklyReview))
+            .first()
+            .await?;
+        let Some(mut review) = review else {
+            return Ok(());
+        };
+        let weekday = Some(member.week_starts.review_weekday());
+        let due_at = check_ins::next_after(review.time, weekday, laravel::now().timestamp(), &member.time_zone)?;
+        update!(review { weekday, due_at }).await?;
 
         Ok(())
     }

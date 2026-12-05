@@ -8,6 +8,8 @@ import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } f
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { ToggleChip } from '@/components/ui/toggle';
 
+import { type Units, useUnits, weightUnit, weightValue } from '@/lib/units';
+
 import { ChartEmpty, ChartLegend } from './chart-parts';
 import { formatDay, type Strength, type TopSet, topSet } from './types';
 
@@ -37,6 +39,7 @@ export function StrengthChart({
     selected: Strength | undefined;
     onSelect: (id: number) => void;
 }) {
+    const units = useUnits();
     return (
         <Card>
             <CardHeader>
@@ -62,7 +65,7 @@ export function StrengthChart({
                     </>
                 ) : (
                     <>
-                        <CardTitle className="text-lg">{title(selected)}</CardTitle>
+                        <CardTitle className="text-lg">{title(selected, units)}</CardTitle>
                         <ExercisePicker strength={strength} selected={selected} onSelect={onSelect} />
                         <SessionsChart exercise={selected} />
                     </>
@@ -119,6 +122,7 @@ function ExercisePicker({
 }
 
 function SessionsChart({ exercise }: { exercise: Strength }) {
+    const units = useUnits();
     if (exercise.sessions.length === 0) {
         return (
             <p className="py-10 text-center text-sm text-muted-foreground">
@@ -132,7 +136,7 @@ function SessionsChart({ exercise }: { exercise: Strength }) {
     const data = exercise.sessions.map((set, index) => ({
         ...set,
         key: index,
-        lifted: bodyweight ? set.reps : (set.weight_kg ?? 0),
+        lifted: bodyweight ? set.reps : Math.round(weightValue(set.weight_kg ?? 0, units) * 10) / 10,
     }));
 
     return (
@@ -155,7 +159,7 @@ function SessionsChart({ exercise }: { exercise: Strength }) {
                         tickCount={3}
                         allowDecimals={false}
                         domain={bodyweight ? repsDomain : kgDomain}
-                        tickFormatter={(value: number) => (bodyweight ? `${value}` : `${value} kg`)}
+                        tickFormatter={(value: number) => (bodyweight ? `${value}` : `${value} ${weightUnit(units)}`)}
                     />
                     <ChartTooltip
                         content={
@@ -165,7 +169,7 @@ function SessionsChart({ exercise }: { exercise: Strength }) {
                                 }
                                 formatter={(_, __, item) => {
                                     const set = item.payload as TopSet;
-                                    return `${topSet(set)}${set.record ? ' · PR' : ''}`;
+                                    return `${topSet(set, units)}${set.record ? ' · PR' : ''}`;
                                 }}
                             />
                         }
@@ -204,7 +208,7 @@ function SessionsChart({ exercise }: { exercise: Strength }) {
     );
 }
 
-function title(exercise: Strength) {
-    const best = `${exercise.name} ${topSet(exercise.best)}`;
+function title(exercise: Strength, units: Units) {
+    const best = `${exercise.name} ${topSet(exercise.best, units)}`;
     return exercise.new_record ? `${best}, a new PR` : `${best}, your best`;
 }

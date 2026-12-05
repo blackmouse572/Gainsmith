@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { WeeklyReviewCard } from '@/components/cards/weekly-review-card';
 import type { WeeklyReviewCardData } from '@/components/thread/types';
 import { Button } from '@/components/ui/button';
+import { type Units, useUnits } from '@/lib/units';
+
+import { signedKg } from './types';
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: 'UTC' });
 const dayMonth = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -41,10 +44,10 @@ function outcome(review: WeeklyReviewCardData) {
     }
 }
 
-function numbers(review: WeeklyReviewCardData) {
+function numbers(review: WeeklyReviewCardData, units: Units) {
     const parts = [];
     if (review.change_kg !== null) {
-        parts.push(`${review.change_kg > 0 ? '+' : review.change_kg < 0 ? '−' : '±'}${Math.abs(review.change_kg)} kg`);
+        parts.push(signedKg(review.change_kg, units));
     }
     if (review.logged_days > 0) {
         parts.push(`${review.calories.eaten.toLocaleString('en')} kcal a day`, `${review.protein.eaten} g protein`);
@@ -55,6 +58,7 @@ function numbers(review: WeeklyReviewCardData) {
 
 /** Past Weekly Reviews on Progress, newest first. View opens the Card as it was posted. */
 export function WeeklyReviews({ reviews }: { reviews: WeeklyReviewCardData[] }) {
+    const units = useUnits();
     const [open, setOpen] = useState<number | null>(null);
 
     return (
@@ -76,7 +80,7 @@ export function WeeklyReviews({ reviews }: { reviews: WeeklyReviewCardData[] }) 
                                         {range(review)} · {outcome(review)}
                                     </span>
                                     <span className="text-xs text-muted-foreground tabular-nums">
-                                        {numbers(review)}
+                                        {numbers(review, units)}
                                     </span>
                                 </div>
                                 <Button

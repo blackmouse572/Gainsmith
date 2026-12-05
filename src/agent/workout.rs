@@ -12,8 +12,8 @@ use super::{CONFIDENT, Failure, Reply, record_usage};
 use crate::ai::{self, AiClient, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, DayOutline, Exercise, Message, PlannedDay, PlannedProgress, Subject, User, Workout,
-    WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet,
+    Activity, AiConnection, Card, DayOutline, Exercise, Message, PlannedDay, PlannedProgress, Subject, Units, User,
+    Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
 };
 
 const MOST_REPS: i64 = 100;
@@ -70,7 +70,7 @@ pub async fn log(
 ) -> Result<Reply, Failure> {
     let (text, message_id) = (subject.text.as_str(), subject.id);
     let logged = match parse(text) {
-        Some(logged) => logged,
+        Some(logged) => in_kilograms(logged, member.units, text),
         None => match extract(ai, connection, member, text, message_id).await? {
             Some(logged) => logged,
             None => {
@@ -95,6 +95,18 @@ pub async fn log(
     }
 
     Ok(record(member, message_id, exercises, logged.note, performed_at).await?)
+}
+
+/// Plain notation is in the Member's units: pounds unless they are metric or wrote "kg".
+fn in_kilograms(mut logged: Logged, units: Units, text: &str) -> Logged {
+    if units == Units::Metric || text.to_lowercase().contains("kg") {
+        return logged;
+    }
+    for set in logged.exercises.iter_mut().flat_map(|line| line.sets.iter_mut()) {
+        set.weight_kg = set.weight_kg.map(|pounds| (kilograms(pounds) * 100.0).round() / 100.0);
+    }
+
+    logged
 }
 
 /// Plain set notation, one or more Exercises split by new lines or semicolons. `None` when any part is unclear.
@@ -219,8 +231,13 @@ async fn extract(
     let generation = Generation {
         system: format!(
             "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago. \
-             When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.",
-            today.strftime("%A %-d %B %Y")
+             When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.{}",
+            today.strftime("%A %-d %B %Y"),
+            if member.units == Units::Metric {
+                ""
+            } else {
+                " The Member counts loads in pounds unless they write kg: convert every weight to kg."
+            }
         ),
         messages: vec![ai::Message::user(text)],
         tools: vec![log_workout()],
