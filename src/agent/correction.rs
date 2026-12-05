@@ -494,7 +494,7 @@ impl Change {
                 format!(
                     "Change a {} set to {} (was {})",
                     recent.exercise_name(set.exercise_id),
-                    set_text(weight_kg.or(set.weight_kg), reps.unwrap_or(set.reps)),
+                    set_text(weight_kg.or(set.weight_kg), reps.or(set.reps)),
                     set_text(set.weight_kg, set.reps)
                 )
             }
@@ -615,7 +615,7 @@ async fn apply(member: &User, message_id: i64, change: &Change, summary: &str) -
                 let workout = Workout::find_or_fail(set.workout_id).await?;
                 let before = Snapshot::of_workout(&workout).await?;
                 let weight_kg = weight_kg.or(set.weight_kg);
-                let reps = reps.unwrap_or(set.reps);
+                let reps = reps.or(set.reps);
                 update!(set { weight_kg, reps }).await?;
                 Activity::record_change(member.id, message_id, Action::Changed, before, workout.id, summary).await?;
             }
@@ -705,10 +705,11 @@ fn slot_name(meal: &Meal) -> &'static str {
     }
 }
 
-fn set_text(weight_kg: Option<f64>, reps: i64) -> String {
-    match weight_kg {
-        Some(kg) => format!("{kg} kg × {reps}"),
-        None => format!("bodyweight × {reps}"),
+fn set_text(weight_kg: Option<f64>, reps: Option<i64>) -> String {
+    match (weight_kg, reps) {
+        (_, None) => "sets not given yet".into(),
+        (Some(kg), Some(reps)) => format!("{kg} kg × {reps}"),
+        (None, Some(reps)) => format!("bodyweight × {reps}"),
     }
 }
 

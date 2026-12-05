@@ -379,11 +379,14 @@ impl Strength {
         // Per Exercise, the top set of each Workout in the order they were performed.
         let mut sessions: HashMap<i64, BTreeMap<(laravel::time::Timestamp, i64), TopSet>> = HashMap::new();
         for set in sets.iter().filter(|set| names.contains_key(&set.exercise_id)) {
+            let Some(reps) = set.reps else {
+                continue;
+            };
             let (at, day) = performed[&set.workout_id];
             let candidate = TopSet {
                 day,
                 weight_kg: set.weight_kg,
-                reps: set.reps,
+                reps,
                 record: false,
             };
             sessions

@@ -63,15 +63,11 @@ fn reads_lunch(days_ago: i64) -> Generated {
     )
 }
 
-/// Two sets of bench and three of curls as one Workout, read without a main model.
+/// Two sets of bench and three of curls as one Workout, on Exercises the Member has, so read without a model.
 async fn log_push_day(app: &Application, member: &User) -> laravel::Result<Workout> {
-    fake_ai(
-        app,
-        FakeAi::new()
-            .decides("workout", 0.93)
-            .decides("nothing", 0.9)
-            .decides("new", 0.95),
-    );
+    Exercise::create_named(member.id, "bench").await?;
+    Exercise::create_named(member.id, "curls").await?;
+    fake_ai(app, FakeAi::new());
     send(app, member, "bench 80x8, 80x7\ncurls 12x10x3").await;
 
     Ok(Workout::first_where(Workout::user_id.eq(member.id))
@@ -79,7 +75,7 @@ async fn log_push_day(app: &Application, member: &User) -> laravel::Result<Worko
         .expect("a Workout"))
 }
 
-async fn sets_of(workout: &Workout) -> laravel::Result<Vec<(String, Option<f64>, i64)>> {
+async fn sets_of(workout: &Workout) -> laravel::Result<Vec<(String, Option<f64>, Option<i64>)>> {
     let mut named = Vec::new();
     for set in WorkoutSet::query()
         .filter(WorkoutSet::workout_id.eq(workout.id))
@@ -140,7 +136,7 @@ async fn a_plain_word_correction_changes_the_right_set(app: Application) -> lara
 
     send(&app, &member, "that last bench set was 6 not 7").await;
 
-    assert_eq!(sets_of(&workout).await?[1], ("Bench".into(), Some(80.0), 6));
+    assert_eq!(sets_of(&workout).await?[1], ("Bench".into(), Some(80.0), Some(6)));
     let generation = ai.generations().pop().expect("the main model read the correction");
     assert!(
         generation
@@ -180,7 +176,7 @@ async fn a_plain_word_correction_changes_the_right_set(app: Application) -> lara
         .await
         .assert_redirect_to("/activity");
 
-    assert_eq!(sets_of(&workout).await?[1], ("Bench".into(), Some(80.0), 7));
+    assert_eq!(sets_of(&workout).await?[1], ("Bench".into(), Some(80.0), Some(7)));
     assert!(Activity::find_or_fail(change.id).await?.is_undone());
 
     Ok(())

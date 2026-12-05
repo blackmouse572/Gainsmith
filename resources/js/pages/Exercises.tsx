@@ -1,4 +1,4 @@
-import { Form } from '@inertiajs/react';
+import { Form, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
@@ -19,14 +19,17 @@ type Exercise = {
 const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
 export default function Exercises({ exercises }: { exercises: Exercise[] }) {
-    const [editing, setEditing] = useState<number>();
+    const { url } = usePage();
+    const [editing, setEditing] = useState(
+        () => Number(new URLSearchParams(url.split('?')[1]).get('edit')) || undefined,
+    );
 
     return (
         <AppLayout title="Exercises" subtitle={exercises.length ? plural(exercises.length, 'Exercise') : undefined}>
             {exercises.length === 0 ? (
                 <EmptyState title="Your Exercises appear as you log">
-                    Tell the Thread what you lifted, like "bench 80x8x3". Each movement becomes an Exercise you can
-                    rename or merge here.
+                    Tell the Thread what you trained, like "bench 80x8x3" or just "đẩy ngực, kéo xô". Each movement
+                    becomes an Exercise you can rename or merge here.
                 </EmptyState>
             ) : (
                 <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 py-6">

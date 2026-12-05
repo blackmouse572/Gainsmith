@@ -364,15 +364,15 @@ impl Entries {
 
         let mut exercises: Vec<WorkoutCardExercise> = Vec::new();
         for set in self.sets.iter().filter(|set| set.workout_id == workout_id) {
-            let row = WorkoutCardSet {
+            let row = set.reps.map(|reps| WorkoutCardSet {
                 weight_kg: set.weight_kg,
-                reps: set.reps,
-            };
+                reps,
+            });
             match exercises
                 .iter_mut()
                 .find(|exercise| exercise.exercise_id == set.exercise_id)
             {
-                Some(exercise) => exercise.sets.push(row),
+                Some(exercise) => exercise.sets.extend(row),
                 None => exercises.push(WorkoutCardExercise {
                     exercise_id: set.exercise_id,
                     name: self
@@ -383,7 +383,7 @@ impl Entries {
                     new: logged
                         .iter()
                         .any(|exercise| exercise.exercise_id == set.exercise_id && exercise.new),
-                    sets: vec![row],
+                    sets: row.into_iter().collect(),
                 }),
             }
         }

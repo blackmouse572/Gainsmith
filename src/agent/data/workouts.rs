@@ -133,10 +133,15 @@ async fn workouts(member: &User, range: Range) -> laravel::Result<Value> {
         // Sets grouped by Exercise, in the order the Member did them.
         let mut exercises: Vec<(i64, Vec<Value>)> = Vec::new();
         for set in sets {
-            let row = set_json(set.weight_kg, set.reps);
-            match exercises.iter_mut().find(|(id, _)| *id == set.exercise_id) {
-                Some((_, rows)) => rows.push(row),
-                None => exercises.push((set.exercise_id, vec![row])),
+            let rows = match exercises.iter_mut().find(|(id, _)| *id == set.exercise_id) {
+                Some((_, rows)) => rows,
+                None => {
+                    exercises.push((set.exercise_id, Vec::new()));
+                    &mut exercises.last_mut().expect("just pushed").1
+                }
+            };
+            if let Some(reps) = set.reps {
+                rows.push(set_json(set.weight_kg, reps));
             }
         }
 
@@ -150,7 +155,7 @@ async fn workouts(member: &User, range: Range) -> laravel::Result<Value> {
                 .into_iter()
                 .map(|(id, sets)| json!({
                     "name": names.get(&id).cloned().unwrap_or_default(),
-                    "sets": sets,
+                    "sets": if sets.is_empty() { json!("not given") } else { json!(sets) },
                 }))
                 .collect::<Vec<_>>(),
         }));
@@ -212,14 +217,19 @@ async fn exercise_history(member: &User, search: Search) -> laravel::Result<Valu
         let top = sets
             .iter()
             .filter(|set| set.exercise_id == exercise.id)
-            .map(|set| TopSet {
-                day,
-                weight_kg: set.weight_kg,
-                reps: set.reps,
-                record: false,
+            .filter_map(|set| {
+                Some(TopSet {
+                    day,
+                    weight_kg: set.weight_kg,
+                    reps: set.reps?,
+                    record: false,
+                })
             })
             .reduce(|top, set| if set.beats(&top) { set } else { top });
-        let count = sets.iter().filter(|set| set.exercise_id == exercise.id).count();
+        let count = sets
+            .iter()
+            .filter(|set| set.exercise_id == exercise.id && set.reps.is_some())
+            .count();
         if let Some(top) = top {
             sessions.push((top, count));
         }
