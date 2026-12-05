@@ -42,6 +42,7 @@ pub async fn suggest(
         ),
         messages: vec![ai::Message::user("What should I eat next?")],
         tools: vec![suggest_foods_tool()],
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;

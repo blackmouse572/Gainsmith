@@ -1,6 +1,6 @@
 import NumberFlow from '@number-flow/react';
 
-import { CardShell, UndoButton } from '@/components/cards/card-shell';
+import { CardShell, EntryActions } from '@/components/cards/card-shell';
 import type { WeighInCardData } from '@/components/thread/types';
 import { useArrival } from '@/hooks/use-arrival';
 import { useUnits, weightUnit, weightValue } from '@/lib/units';
@@ -24,7 +24,7 @@ export function WeighInCard({ card, fresh = false }: { card: WeighInCardData; fr
         <CardShell
             kicker={`Weigh-in · ${card.time}`}
             dimmed={card.undone}
-            footer={<UndoButton activityId={card.activity_id} undone={card.undone} />}
+            footer={<EntryActions activityId={card.activity_id} at={card.at} undone={card.undone} />}
         >
             <div className="flex items-baseline justify-between gap-2">
                 <div className="font-display text-4xl leading-none font-semibold tracking-tight tabular-nums">

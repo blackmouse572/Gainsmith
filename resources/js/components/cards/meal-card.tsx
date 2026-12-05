@@ -1,7 +1,7 @@
 import NumberFlow from '@number-flow/react';
 import { useState } from 'react';
 
-import { CardShell, UndoButton } from '@/components/cards/card-shell';
+import { CardShell, EntryActions } from '@/components/cards/card-shell';
 import { FoodItemRow } from '@/components/cards/food-item-row';
 import { Badge } from '@/components/ui/badge';
 import type { MealCardData } from '@/components/thread/types';
@@ -33,7 +33,7 @@ export function MealCard({ card, fresh = false }: { card: MealCardData; fresh?: 
                     </Badge>
                 )
             }
-            footer={<UndoButton activityId={card.activity_id} undone={card.undone} />}
+            footer={<EntryActions activityId={card.activity_id} at={card.at} undone={card.undone} />}
         >
             {card.photo_url && (
                 <img

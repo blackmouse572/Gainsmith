@@ -1,3 +1,4 @@
+import { AgentReaction } from '@/components/thread/agent-reaction';
 import { cn } from '@/lib/utils';
 
 export type PhotoState = 'uploading' | 'analysing' | 'sent';
@@ -15,12 +16,15 @@ export function PhotoMessage({
     progress = 0,
     caption,
     time,
+    reaction = null,
 }: {
     state: PhotoState;
     image: string | null;
     progress?: number;
     caption?: string;
     time?: string;
+    /** The agent's reaction, once it read the photo. */
+    reaction?: string | null;
 }) {
     return (
         <div className="flex flex-col items-end gap-1 motion-safe:animate-rise">
@@ -61,7 +65,8 @@ export function PhotoMessage({
                     {caption}
                 </div>
             )}
-            <span className={cn('px-1 text-[11px] text-muted-foreground')}>
+            <span className={cn('flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground')}>
+                {reaction && <AgentReaction emoji={reaction} />}
                 {state === 'uploading' ? 'Sending…' : state === 'analysing' ? 'Reading your photo…' : time}
             </span>
         </div>

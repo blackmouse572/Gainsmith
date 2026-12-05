@@ -212,6 +212,8 @@ pub struct Generation {
     pub system: String,
     pub messages: Vec<Message>,
     pub tools: Vec<Tool>,
+    /// Lets the model search the web while it writes. Only OpenRouter runs it, as its web search server tool.
+    pub web_search: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +250,15 @@ pub struct Generated {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     pub usage: Usage,
+    /// The web pages a web search found and the reply cites.
+    pub sources: Vec<Source>,
+}
+
+/// A web page the reply drew on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub url: String,
+    pub title: String,
 }
 
 #[derive(Debug, thiserror::Error)]

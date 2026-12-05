@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::activity::undo;
+use crate::http::handlers::activity::{time as entry_time, undo};
 use crate::http::handlers::ai_connection::{check, jev_key, key, models};
 use crate::http::handlers::check_ins::confirmation;
 use crate::http::handlers::exercises::merge;
@@ -13,7 +13,7 @@ use crate::http::handlers::onboarding::{
 use crate::http::handlers::settings::{
     account, ai_providers, export, meal_photos, preferences, quiet_hours, sessions, target_suggestions, targets,
 };
-use crate::http::handlers::thread::{messages, photos};
+use crate::http::handlers::thread::{messages, photos, reactions, retries, stops};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
 use crate::http::handlers::weekly_reviews::proposal;
 use crate::http::handlers::{
@@ -70,7 +70,11 @@ pub fn routes(route: &mut Router) {
             route.get("/", thread::show);
             route.post("/thread/messages", messages::store);
             route.get("/messages/{message}/photo", photos::show);
+            route.post("/messages/{message}/stop", stops::store);
+            route.post("/messages/{message}/retry", retries::store);
+            route.put("/messages/{message}/reaction", reactions::update);
             route.post("/activity/{activity}/undo", undo::store);
+            route.put("/activity/{activity}/time", entry_time::update);
             route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
             route.delete("/training-plans/{training_plan}", training_plans::destroy);
             route.put("/food-items/{food_item}", food_items::update);

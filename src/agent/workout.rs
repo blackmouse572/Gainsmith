@@ -4,7 +4,7 @@
 use laravel::db;
 use laravel::model::create;
 use laravel::prelude::*;
-use laravel::time::Dates;
+use laravel::time::{Dates, Timestamp};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -12,8 +12,8 @@ use super::{CONFIDENT, Failure, Reply, record_usage};
 use crate::ai::{self, AiClient, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, DayOutline, Exercise, PlannedDay, PlannedProgress, Subject, Units, User, Workout,
-    WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
+    Activity, AiConnection, Card, DayOutline, Exercise, Message, PlannedDay, PlannedProgress, Subject, Units, User,
+    Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
 };
 
 const MOST_REPS: i64 = 100;
@@ -31,8 +31,8 @@ Put anything that is not a set, such as how it felt, in note.";
 pub struct Logged {
     pub exercises: Vec<Line>,
     pub note: Option<String>,
-    /// How many Days back the Member did it: 0 for today.
-    pub days_back: i64,
+    /// When the Member did it.
+    pub when: day::When,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,9 +66,9 @@ pub async fn log(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
-    text: &str,
-    message_id: i64,
+    subject: &Message,
 ) -> Result<Reply, Failure> {
+    let (text, message_id) = (subject.text.as_str(), subject.id);
     let logged = match parse(text) {
         Some(logged) => in_kilograms(logged, member.units, text),
         None => match extract(ai, connection, member, text, message_id).await? {
@@ -80,9 +80,13 @@ pub async fn log(
             }
         },
     };
-    if logged.days_back > day::MOST_DAYS_BACK {
+    let Some(performed_at) = logged
+        .when
+        .picked(subject.logged_at)
+        .moment(laravel::now().timestamp(), &member.time_zone)?
+    else {
         return Ok(Reply::new(day::TOO_FAR_BACK));
-    }
+    };
 
     let mut exercises = Vec::with_capacity(logged.exercises.len());
     for line in logged.exercises {
@@ -90,7 +94,7 @@ pub async fn log(
         exercises.push((exercise, new, line.sets));
     }
 
-    Ok(record(member, message_id, exercises, logged.note, logged.days_back).await?)
+    Ok(record(member, message_id, exercises, logged.note, performed_at).await?)
 }
 
 /// Plain notation is in the Member's units: pounds unless they are metric or wrote "kg".
@@ -198,6 +202,8 @@ struct ToolWorkout {
     note: Option<String>,
     #[serde(default)]
     days_ago: Option<i64>,
+    #[serde(default)]
+    time: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -224,7 +230,8 @@ async fn extract(
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
         system: format!(
-            "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago.{}",
+            "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago. \
+             When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.{}",
             today.strftime("%A %-d %B %Y"),
             if member.units == Units::Metric {
                 ""
@@ -234,6 +241,7 @@ async fn extract(
         ),
         messages: vec![ai::Message::user(text)],
         tools: vec![log_workout()],
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
@@ -274,7 +282,8 @@ async fn extract(
             .note
             .map(|note| note.trim().to_owned())
             .filter(|note| !note.is_empty()),
-        days_back: workout.days_ago.unwrap_or_default().max(0),
+        when: day::When::days_back(workout.days_ago.unwrap_or_default())
+            .at_clock(workout.time.as_deref().and_then(day::clock_in)),
     }))
 }
 
@@ -307,7 +316,8 @@ fn log_workout() -> Tool {
                     }
                 },
                 "note": { "type": ["string", "null"], "description": "Anything that is not a set." },
-                "days_ago": { "type": "integer", "description": "0 when done today, 1 for yesterday, and so on." }
+                "days_ago": { "type": "integer", "description": "0 when done today, 1 for yesterday, and so on." },
+                "time": { "type": "string", "description": "The time of day, as HH:MM in 24 hours, only when the Member says it." }
             },
             "required": ["exercises", "note"]
         }),
@@ -393,10 +403,9 @@ async fn record(
     message_id: i64,
     exercises: Vec<(Exercise, bool, Vec<Set>)>,
     note: Option<String>,
-    days_back: i64,
+    performed_at: Timestamp,
 ) -> laravel::Result<Reply> {
     let now = laravel::now().timestamp();
-    let performed_at = now.minus(days_back.days());
     let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
     let summary = format!(
         "Workout: {}",
@@ -469,15 +478,14 @@ async fn record(
             .collect(),
         note,
         planned,
+        at: None,
         undone: false,
     };
 
     let mut text = text(&card);
-    if days_back > 0 {
-        text.push_str(&format!(
-            " It counts for {}.",
-            day::label(card.day, day::of(now, &member.time_zone)?)
-        ));
+    let today = day::of(now, &member.time_zone)?;
+    if card.day != today {
+        text.push_str(&format!(" It counts for {}.", day::label(card.day, today)));
     }
 
     Ok(Reply::new(text).card(Card::Workout(card)))

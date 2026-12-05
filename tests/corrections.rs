@@ -430,21 +430,21 @@ async fn yesterdays_breakfast_lands_on_yesterday(app: Application) -> laravel::R
 }
 
 #[laravel::test]
-async fn more_than_seven_days_back_is_refused(app: Application) -> laravel::Result<()> {
+async fn more_than_thirty_days_back_is_refused(app: Application) -> laravel::Result<()> {
     fake_ai(
         &app,
         FakeAi::new()
             .decides("meal", 0.93)
             .decides("nothing", 0.9)
-            .replies(reads_lunch(9)),
+            .replies(reads_lunch(31)),
     );
     let member = onboarded_member().await?;
 
-    send(&app, &member, "lunch 9 days ago was cơm tấm").await;
+    send(&app, &member, "lunch 31 days ago was cơm tấm").await;
 
     assert!(Meal::first_where(Meal::user_id.eq(member.id)).await?.is_none());
     assert_eq!(
-        reply_to("lunch 9 days ago was cơm tấm").await?.text,
+        reply_to("lunch 31 days ago was cơm tấm").await?.text,
         app::day::TOO_FAR_BACK
     );
 

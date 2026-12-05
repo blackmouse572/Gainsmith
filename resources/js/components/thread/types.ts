@@ -22,6 +22,8 @@ export type WeighInCardData = {
     day: string;
     average_7d: number;
     change_week: number | null;
+    /** The local moment, "2026-12-04T07:30", where Change time starts. */
+    at: string | null;
     undone: boolean;
 };
 
@@ -102,6 +104,8 @@ export type WorkoutCardData = {
     exercises: { exercise_id: number; name: string; new: boolean; sets: WorkoutSetData[] }[];
     note: string | null;
     planned: { day_name: string; done: number; total: number; remaining: ExerciseTarget[] } | null;
+    /** The local moment, "2026-12-04T07:30", where Change time starts. */
+    at: string | null;
     undone: boolean;
 };
 
@@ -140,9 +144,13 @@ export type ThreadMessage = {
     author: 'member' | 'agent';
     text: string;
     photo_path: string | null;
-    status: 'pending' | 'done' | 'failed';
+    status: 'pending' | 'done' | 'failed' | 'stopped';
     reply_to_id: number | null;
+    steers_id: number | null;
+    reaction: string | null;
     cards: CardData[];
+    /** The earlier moment the Member picked for what the message logs. */
+    logged_at: string | null;
     created_at: string;
 };
 
@@ -150,6 +158,9 @@ export type ComposerInfo = {
     model: string | null;
     channel: string;
     time_zone: string;
+    /** The earliest local time an Entry may be logged for or moved to: "2026-11-05T04:00". */
+    earliest: string;
+    reactions: string[];
 };
 
 export type FoodItem = {
@@ -170,6 +181,8 @@ export type MealCardData = {
     items: FoodItem[];
     photo_url: string | null;
     low_confidence: boolean;
+    /** The local moment, "2026-12-04T07:30", where Change time starts. */
+    at: string | null;
     undone: boolean;
 };
 

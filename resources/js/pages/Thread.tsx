@@ -22,6 +22,7 @@ import { MessageBubble } from '@/components/thread/message-bubble';
 import { PhotoMessage } from '@/components/thread/photo-message';
 import { QuestionPrompt } from '@/components/thread/question-prompt';
 import { RememberedNote } from '@/components/thread/remembered-note';
+import { ReplyActions, StoppedNote } from '@/components/thread/reply-actions';
 import { StreamingText } from '@/components/thread/streaming-text';
 import type { CardData, ComposerInfo, Intent, ThreadMessage } from '@/components/thread/types';
 import { AppLayout } from '@/layouts/app-layout';
@@ -31,7 +32,7 @@ import { shrinkPhoto } from '@/lib/shrink-photo';
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
 type Props = { messages: ThreadMessage[]; composer: ComposerInfo; context: Context };
-type Answer = { intent: Intent; about_id?: number };
+type Answer = { intent?: Intent; about_id?: number; logged_at?: string };
 type Upload = { image: string; caption: string; progress: number };
 
 export default function Thread({ messages, composer, context }: Props) {
@@ -49,7 +50,23 @@ export default function Thread({ messages, composer, context }: Props) {
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
+    const running = messages.findLast(
+        (message) => message.author === 'member' && message.status === 'pending' && message.steers_id === null,
+    );
+    const turnEnds = endsOfTurns(messages);
     const reload = useCallback(() => router.reload({ only: ['messages', 'today', 'context'] }), []);
+    const updated = useCallback(
+        ({ message_id }: { message_id: number }) => {
+            // A steered reply starts over, so the text written so far goes...
+            setStreamed((streams) => {
+                const rest = { ...streams };
+                delete rest[message_id];
+                return rest;
+            });
+            reload();
+        },
+        [reload],
+    );
     const append = useCallback(
         ({ message_id, text }: { message_id: number; text: string }) =>
             setStreamed((streams) => ({ ...streams, [message_id]: (streams[message_id] ?? '') + text })),
@@ -67,6 +84,36 @@ export default function Thread({ messages, composer, context }: Props) {
         end.current?.scrollIntoView({ block: 'end' });
     }, [messages.length, streamed, upload]);
 
+    const stop = () =>
+        running && router.post(`/messages/${running.id}/stop`, {}, { preserveScroll: true, only: ['messages'] });
+
+    const retry = (messageId: number) =>
+        router.post(
+            `/messages/${messageId}/retry`,
+            {},
+            {
+                preserveScroll: true,
+                only: ['messages', 'today', 'context'],
+                onStart: () => {
+                    setSending(true);
+                    setError(undefined);
+                },
+                onError: (errors) => setError(errors.retry),
+                onFinish: () => setSending(false),
+            },
+        );
+
+    const react = (messageId: number, emoji: string | null) =>
+        router.put(
+            `/messages/${messageId}/reaction`,
+            { emoji: emoji ?? '' },
+            {
+                preserveScroll: true,
+                only: ['messages'],
+                onError: (errors) => setError(errors.emoji),
+            },
+        );
+
     const send = (text: string, answer?: Answer) =>
         router.post(
             '/thread/messages',
@@ -78,13 +125,13 @@ export default function Thread({ messages, composer, context }: Props) {
                     setSending(true);
                     setError(undefined);
                 },
-                onError: (errors) => setError(errors.text),
+                onError: (errors) => setError(errors.text ?? errors.logged_at),
                 onFinish: () => setSending(false),
             },
         );
 
     // A photo shows in the Thread at once with its upload progress, then as the Member's message the app reads...
-    const sendPhoto = async (text: string, original: File) => {
+    const sendPhoto = async (text: string, original: File, loggedAt?: string) => {
         setSending(true);
         setError(undefined);
         const photo = await shrinkPhoto(original);
@@ -93,14 +140,14 @@ export default function Thread({ messages, composer, context }: Props) {
 
         router.post(
             '/thread/messages',
-            { text, photo },
+            { text, photo, logged_at: loggedAt },
             {
                 forceFormData: true,
                 preserveScroll: true,
                 only: ['messages', 'today', 'context'],
                 onProgress: (event) =>
                     setUpload((upload) => upload && { ...upload, progress: event?.percentage ?? upload.progress }),
-                onError: (errors) => setError(errors.photo ?? errors.text),
+                onError: (errors) => setError(errors.photo ?? errors.text ?? errors.logged_at),
                 onFinish: () => {
                     setSending(false);
                     setUpload(undefined);
@@ -121,7 +168,7 @@ export default function Thread({ messages, composer, context }: Props) {
                 content: <ContextPanel context={context} />,
             }}
         >
-            {liveUpdates && <LiveThread channel={composer.channel} onDelta={append} onUpdated={reload} />}
+            {liveUpdates && <LiveThread channel={composer.channel} onDelta={append} onUpdated={updated} />}
 
             <div className="flex h-full flex-col">
                 <div className="min-h-0 flex-1 overflow-y-auto">
@@ -142,12 +189,19 @@ export default function Thread({ messages, composer, context }: Props) {
                                             image={message.photo_path && `/messages/${message.id}/photo`}
                                             caption={message.text}
                                             time={clock.format(new Date(message.created_at))}
+                                            reaction={message.reaction}
                                         />
                                     ) : message.author === 'member' ? (
                                         <MessageBubble
                                             from="member"
                                             text={message.text}
                                             time={clock.format(new Date(message.created_at))}
+                                            loggedFor={
+                                                message.logged_at
+                                                    ? `${dayAndTime(message.logged_at, composer.time_zone)}`
+                                                    : undefined
+                                            }
+                                            reaction={message.reaction}
                                         />
                                     ) : message.cards[0]?.type === 'check_in' ? (
                                         <CheckInMessage
@@ -171,7 +225,7 @@ export default function Thread({ messages, composer, context }: Props) {
                                             }
                                         />
                                     ) : (
-                                        <>
+                                        <div className="group/reply flex flex-col gap-4">
                                             {message.text && (
                                                 <MessageBubble
                                                     from="app"
@@ -190,10 +244,31 @@ export default function Thread({ messages, composer, context }: Props) {
                                                     onReply={(text) => send(text)}
                                                 />
                                             ))}
-                                        </>
+                                            <ReplyActions
+                                                reaction={message.reaction}
+                                                reactions={composer.reactions}
+                                                onReact={(emoji) => react(message.id, emoji)}
+                                                onRetry={
+                                                    isRetryable(message)
+                                                        ? () => retry(message.reply_to_id as number)
+                                                        : undefined
+                                                }
+                                                failed={message.status === 'failed'}
+                                                busy={sending || working}
+                                            />
+                                        </div>
                                     )}
-                                    {message.author === 'member' && message.status === 'pending' && (
-                                        <StreamingText status="Working on it…" text={streamed[message.id] ?? ''} />
+                                    {turnEnds.get(message.id)?.status === 'pending' && (
+                                        <StreamingText
+                                            status="Working on it…"
+                                            text={streamed[turnEnds.get(message.id)!.id] ?? ''}
+                                        />
+                                    )}
+                                    {turnEnds.get(message.id)?.status === 'stopped' && (
+                                        <StoppedNote
+                                            onRetry={() => retry(turnEnds.get(message.id)!.id)}
+                                            busy={sending || working}
+                                        />
                                     )}
                                 </Fragment>
                             ))}
@@ -213,14 +288,57 @@ export default function Thread({ messages, composer, context }: Props) {
                 <div className="mx-auto w-full max-w-3xl px-4 pb-4">
                     <Composer
                         model={composer.model}
+                        timeZone={composer.time_zone}
+                        earliest={composer.earliest}
                         sending={sending}
+                        working={running !== undefined}
                         error={error}
-                        onSend={(text, photo) => (photo ? sendPhoto(text, photo) : send(text))}
+                        onSend={(text, photo, loggedAt) =>
+                            photo ? sendPhoto(text, photo, loggedAt) : send(text, { logged_at: loggedAt })
+                        }
+                        onStop={stop}
                     />
                 </div>
             </div>
         </AppLayout>
     );
+}
+
+/** "Thu 4 Dec, 07:30" in the Member's time zone. */
+function dayAndTime(at: string, timeZone: string) {
+    return new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone,
+    }).format(new Date(at));
+}
+
+/**
+ * Each Member message with the messages that steered it is one turn. Maps the last message of every turn to the
+ * message that started it, which is where its working line or its stopped note goes.
+ */
+function endsOfTurns(messages: ThreadMessage[]) {
+    const last = new Map<number, number>();
+    for (const message of messages) {
+        if (message.author !== 'member') continue;
+        last.set(message.steers_id ?? message.id, message.id);
+    }
+
+    const ends = new Map<number, ThreadMessage>();
+    for (const message of messages) {
+        const end = last.get(message.id);
+        if (message.author === 'member' && message.steers_id === null && end !== undefined) ends.set(end, message);
+    }
+
+    return ends;
+}
+
+/** A failed reply, or one that only talked, can run again. One that logged something is undone in Activity first. */
+function isRetryable(reply: ThreadMessage) {
+    return reply.reply_to_id !== null && (reply.status === 'failed' || reply.cards.length === 0);
 }
 
 function ThreadCard({
@@ -296,10 +414,10 @@ function LiveThread({
 }: {
     channel: string;
     onDelta: (event: { message_id: number; text: string }) => void;
-    onUpdated: () => void;
+    onUpdated: (event: { message_id: number }) => void;
 }) {
     useEcho<{ message_id: number; text: string }>(channel, '.reply.delta', onDelta);
-    useEcho(channel, '.thread.updated', onUpdated);
+    useEcho<{ message_id: number }>(channel, '.thread.updated', onUpdated);
 
     return null;
 }

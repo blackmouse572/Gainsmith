@@ -1,12 +1,18 @@
 mod cards;
 pub mod messages;
 pub mod photos;
+pub mod reactions;
+pub mod retries;
+pub mod stops;
 
 use laravel::auth::Authenticated;
 use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
+use laravel::prelude::*;
+
+use crate::day;
 use crate::http::handlers::context::Context;
 use crate::models::{AiConnection, Card, Message, User};
 
@@ -29,6 +35,8 @@ pub async fn show(member: Authenticated<User>) -> laravel::Result<Page> {
             .and_then(|connection| connection.main_model),
         channel: crate::agent::live::channel(member.id),
         time_zone: member.time_zone.clone(),
+        earliest: earliest(&member)?,
+        reactions: reactions::REACTIONS,
     };
 
     let context = Context::of(member.id).await?;
@@ -41,6 +49,19 @@ struct Composer {
     model: Option<String>,
     channel: String,
     time_zone: String,
+    earliest: String,
+    reactions: [&'static str; 6],
+}
+
+/// Where the composer's and the Cards' time pickers start: the beginning of the earliest Day an Entry may be in.
+fn earliest(member: &User) -> laravel::Result<String> {
+    let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
+    let first = today.checked_sub(day::MOST_DAYS_BACK.days())?;
+
+    Ok(day::starts_at(first, &member.time_zone)?
+        .in_tz(&member.time_zone)?
+        .strftime("%Y-%m-%dT%H:%M")
+        .to_string())
 }
 
 /// A Check-in replaced by a newer one of the same kind before the Member answered leaves the Thread.

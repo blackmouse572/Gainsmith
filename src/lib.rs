@@ -5,6 +5,7 @@ pub mod check_ins;
 pub mod config;
 mod console;
 pub mod day;
+pub mod entries;
 pub mod evaluation;
 pub mod events;
 pub mod export;

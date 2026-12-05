@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
-use laravel::time::{Dates, civil};
+use laravel::time::{Dates, Timestamp, civil};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -15,8 +15,8 @@ use super::{CONFIDENT, Failure, Reply};
 use crate::ai::{self, AiClient, Decision, Generation, Tool, ToolCall};
 use crate::day;
 use crate::models::{
-    Action, Activity, AiConnection, AiUsage, Exercise, FoodItem, Meal, Message, Purpose, Snapshot, User, WeighIn,
-    Workout, WorkoutSet,
+    Action, Activity, AiConnection, AiUsage, Exercise, FoodItem, Meal, Message, Purpose, Snapshot, Subject, User,
+    WeighIn, Workout, WorkoutSet,
 };
 use crate::today::Today;
 
@@ -26,7 +26,8 @@ const MOST_RECENT: u64 = 8;
 const EDITOR: &str = "You correct logs in a gym tracker. The Member tells you, in their own words, what is wrong \
 with something they logged. Their recent logs are listed below with ids, newest first; \"last\" or \"that\" means \
 the newest one that fits. Call the tool that makes exactly the change they asked for, and nothing else. Remove only \
-what they ask to remove. If you can't tell which log they mean, reply with one short question instead of calling \
+what they ask to remove. When they say something happened at another time or on another Day, move it with \
+change_time. If you can't tell which log they mean, reply with one short question instead of calling \
 a tool.";
 
 /// Reads the correction, checks anything destructive, applies it and records each change as an Activity item.
@@ -38,13 +39,14 @@ pub async fn correct(
 ) -> Result<Reply, Failure> {
     let recent = Recent::of(member).await?;
     if recent.is_empty() {
-        return Ok(Reply::new("There's nothing from the last 7 days to change yet."));
+        return Ok(Reply::new("There's nothing from the last 30 days to change yet."));
     }
 
     let generation = Generation {
         system: format!("{EDITOR}\n\n{}", recent.describe(member)?),
         messages: vec![ai::Message::user(&subject.text)],
         tools: tools(),
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
@@ -153,9 +155,10 @@ async fn spent(connection: &AiConnection, message: &Message, model: &str, usage:
     .await
 }
 
-/// The Member's Entries from the last 7 Days that a correction may touch.
+/// The Member's Entries from the last [`day::MOST_DAYS_BACK`] Days that a correction may touch.
 struct Recent {
     today: civil::Date,
+    time_zone: String,
     meals: Vec<(Meal, Vec<FoodItem>)>,
     workouts: Vec<(Workout, Vec<WorkoutSet>)>,
     weigh_ins: Vec<WeighIn>,
@@ -208,6 +211,7 @@ impl Recent {
 
         Ok(Self {
             today,
+            time_zone: member.time_zone.clone(),
             meals,
             workouts,
             weigh_ins,
@@ -322,6 +326,11 @@ enum Change {
     RemoveMeal(i64),
     RemoveWorkout(i64),
     RemoveWeighIn(i64),
+    Time {
+        subject: Subject,
+        id: i64,
+        at: Timestamp,
+    },
 }
 
 #[derive(Default, Deserialize)]
@@ -392,6 +401,23 @@ impl Change {
                     ids,
                 })
             }
+            "change_time" => {
+                let entry_id = id("id")?;
+                let subject = match arguments["entry"].as_str()? {
+                    "meal" if recent.meal(entry_id).is_some() => Subject::Meal,
+                    "workout" if recent.workout(entry_id).is_some() => Subject::Workout,
+                    "weigh_in" if recent.weigh_ins.iter().any(|w| w.id == entry_id) => Subject::WeighIn,
+                    _ => return None,
+                };
+                let when = day::When::days_back(arguments["days_ago"].as_i64().unwrap_or_default())
+                    .at_clock(day::clock_in(arguments["time"].as_str()?));
+                let at = when.moment(laravel::now().timestamp(), &recent.time_zone).ok()??;
+                Some(Change::Time {
+                    subject,
+                    id: entry_id,
+                    at,
+                })
+            }
             "remove_entry" => {
                 let entry_id = id("id")?;
                 match arguments["entry"].as_str()? {
@@ -426,6 +452,11 @@ impl Change {
             Change::FoodItem { id, .. } => recent.meal_of_item(*id)?.0.id,
             Change::RemoveFoodItems { meal_id, .. } => *meal_id,
             Change::RemoveMeal(id) => *id,
+            Change::Time {
+                subject: Subject::Meal,
+                id,
+                ..
+            } => *id,
             _ => return None,
         };
 
@@ -522,6 +553,21 @@ impl Change {
                     .find(|w| w.id == *id)
                     .map_or(0.0, |w| w.weight_kg);
                 format!("Remove the {kg} kg Weigh-in")
+            }
+            Change::Time { subject, id, at } => {
+                let what = match subject {
+                    Subject::Meal => recent
+                        .meal(*id)
+                        .map_or("the Meal".to_owned(), |(meal, _)| slot_name(meal).to_lowercase()),
+                    Subject::Workout => "the Workout".to_owned(),
+                    _ => "the Weigh-in".to_owned(),
+                };
+                let on = day::of(*at, &recent.time_zone)?;
+                format!(
+                    "Move {what} to {} {}",
+                    day::label(on, recent.today),
+                    day::clock(*at, &recent.time_zone)?
+                )
             }
         })
     }
@@ -627,6 +673,9 @@ async fn apply(member: &User, message_id: i64, change: &Change, summary: &str) -
                 WeighIn::query().filter(WeighIn::id.eq(weigh_in.id)).delete().await?;
                 Activity::record_change(member.id, message_id, Action::Removed, before, weigh_in.id, summary).await?;
             }
+            Change::Time { subject, id, at } => {
+                crate::entries::move_to(member, *subject, *id, *at, Some(message_id)).await?;
+            }
         }
 
         Ok(())
@@ -638,6 +687,8 @@ async fn apply(member: &User, message_id: i64, change: &Change, summary: &str) -
 fn past(description: &str) -> String {
     if let Some(rest) = description.strip_prefix("Remove ") {
         format!("Removed {rest}")
+    } else if let Some(rest) = description.strip_prefix("Move ") {
+        format!("Moved {rest}")
     } else if let Some(rest) = description.strip_prefix("Change ") {
         format!("Changed {rest}")
     } else {
@@ -750,6 +801,20 @@ fn tools() -> Vec<Tool> {
                     "set_ids": { "type": "array", "items": { "type": "integer" } }
                 },
                 "required": ["set_ids"]
+            }),
+        },
+        Tool {
+            name: "change_time".into(),
+            description: "Move a whole Meal, Workout or Weigh-in to another time, or another Day.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "entry": { "type": "string", "enum": ["meal", "workout", "weigh_in"] },
+                    "id": { "type": "integer" },
+                    "days_ago": { "type": "integer", "description": "The Day it moves to: 0 for today, 1 for yesterday, and so on." },
+                    "time": { "type": "string", "description": "The new time of day, as HH:MM in 24 hours." }
+                },
+                "required": ["entry", "id", "days_ago", "time"]
             }),
         },
         Tool {

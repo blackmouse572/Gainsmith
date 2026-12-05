@@ -1,27 +1,14 @@
-import { ArrowUturnCcwLeft } from '@gravity-ui/icons';
-import { router } from '@inertiajs/react';
-import { useState } from 'react';
-
+import { EntryActions } from '@/components/cards/card-shell';
 import { SetRow, SetRows } from '@/components/cards/set-row';
 import { setsLabel } from '@/components/plan/types';
 import type { WorkoutCardData, WorkoutSetData } from '@/components/thread/types';
-import { Button } from '@/components/ui/button';
 import { formatLoad, type Units, useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 /** Workout Card: each Exercise with its sets in set notation, the note, and Undo. */
 export function WorkoutCard({ card }: { card: WorkoutCardData }) {
     const units = useUnits();
-    const [undoing, setUndoing] = useState(false);
     const sets = card.exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
-
-    const undo = () =>
-        router.post(`/activity/${card.activity_id}/undo`, undefined, {
-            preserveScroll: true,
-            only: ['messages'],
-            onStart: () => setUndoing(true),
-            onFinish: () => setUndoing(false),
-        });
 
     return (
         <section
@@ -66,13 +53,7 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                 {card.note && <p className="mt-0.5 text-xs text-muted-foreground">Note: {card.note}</p>}
             </div>
             <div className="flex justify-end px-1.5 pt-2 pb-1">
-                {card.undone ? (
-                    <span className="px-2 py-1.5 text-xs text-muted-foreground">Undone</span>
-                ) : (
-                    <Button variant="outline" size="sm" onClick={undo} disabled={undoing}>
-                        <ArrowUturnCcwLeft /> Undo
-                    </Button>
-                )}
+                <EntryActions activityId={card.activity_id} at={card.at} undone={card.undone} />
             </div>
         </section>
     );

@@ -46,3 +46,36 @@ export function formatCheckedAt(iso: string, now = new Date()) {
 
     return `on ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
 }
+
+/** The local time now in `timeZone` as a datetime-local value: "2026-12-05T07:30". */
+export function localNow(timeZone: string) {
+    const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-GB', {
+            timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        })
+            .formatToParts(new Date())
+            .map((part) => [part.type, part.value]),
+    );
+
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+/** A datetime-local value as the Member reads it: "Thu 4 Dec, 07:30". */
+export function formatLocal(value: string) {
+    const [date, time] = value.split('T');
+    const [year, month, day] = date.split('-').map(Number);
+    const label = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+    });
+
+    return `${label}, ${time}`;
+}

@@ -26,7 +26,7 @@ export function AppLayout({ title, subtitle, actions, workPanel, children }: Pro
     useEffect(() => applyAppearance(appearance), [appearance]);
 
     return (
-        <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-svh min-h-0">
+        <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-svh min-h-0 overflow-hidden">
             <AppSidebar />
             <SidebarInset className="min-w-0 flex-row gap-2 bg-transparent lg:m-2 lg:ml-0 lg:shadow-none lg:peer-data-[state=collapsed]:ml-0">
                 <div className="flex min-w-0 flex-1 flex-col bg-card lg:rounded-xl lg:border dark:bg-[color-mix(in_srgb,var(--color-card)_70%,var(--color-background))]">

@@ -66,6 +66,26 @@ impl Reply {
         self
     }
 
+    /// The emoji the agent reacts to the Member's message with, for what the reply logged. Talk gets none.
+    pub fn reaction(&self) -> Option<&'static str> {
+        if self.failed {
+            return None;
+        }
+        if self.cards.iter().any(|card| matches!(card, Card::Workout(_))) {
+            Some("💪")
+        } else if self
+            .cards
+            .iter()
+            .any(|card| matches!(card, Card::Meal(_) | Card::WeighIn(_)))
+        {
+            Some("👍")
+        } else if self.cards.iter().any(|card| matches!(card, Card::Remembered(_))) {
+            Some("❤️")
+        } else {
+            None
+        }
+    }
+
     fn failed(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -362,8 +382,10 @@ async fn act(
     match intent {
         Intent::WeighIn => match weigh_in::find(&subject.text, member.units) {
             Some(weight_kg) => {
-                let days_back = crate::day::days_back(&subject.text).unwrap_or_default();
-                Ok(weigh_in::record(member, subject.id, weight_kg, days_back).await?)
+                let when = crate::day::When::days_back(crate::day::days_back(&subject.text).unwrap_or_default())
+                    .at_clock(crate::day::clock_in(&subject.text))
+                    .picked(subject.logged_at);
+                Ok(weigh_in::record(member, subject.id, weight_kg, when).await?)
             }
             None => Ok(Reply::new(format!(
                 "What did you weigh? Just send the number, like {}.",
@@ -374,7 +396,7 @@ async fn act(
             Ok(Reply::new(PHOTOS_OFF))
         }
         Intent::Meal => meal::log(ai, connection, member, subject, photo.filter(|_| member.reads_photos)).await,
-        Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
+        Intent::Workout => workout::log(ai, connection, member, subject).await,
         Intent::Today => {
             let today = Today::of(member).await?;
             Ok(Reply::new(format!(
@@ -412,6 +434,7 @@ async fn chat(
         system: for_member(COACH.into(), member, &Memory::of(member_id).await?),
         messages: vec![ai::Message::user(text)],
         tools: Vec::new(),
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let mut stream = ai.stream(&connection.credentials(), main_model, &generation).await?;
