@@ -2,12 +2,12 @@ mod support;
 
 use std::sync::Arc;
 
-use app::ai::{AiClient, FakeAi, Generated, Role, ToolCall};
+use app::ai::{AiClient, FakeAi, FakeCall, Generated, Provider, Role, Source, ToolCall};
 use app::models::{
-    Activity, DayDraft, Exercise, ExerciseTarget, FoodItem, Meal, Memory, MemorySource, Message, PlanDraft, PlanSource,
-    Slot, TrainingPlan, User, WeighIn, Workout, WorkoutSet,
+    Activity, AiConnection, DayDraft, Exercise, ExerciseTarget, FoodItem, Meal, Memory, MemorySource, Message,
+    PlanDraft, PlanSource, Slot, TrainingPlan, User, WeighIn, Workout, WorkoutSet,
 };
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, civil};
 use serde_json::{Value, json};
@@ -691,6 +691,116 @@ async fn the_training_plan_is_the_confirmed_one(app: Application) -> laravel::Re
             }],
         })
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn advice_searches_the_web_on_open_router_and_lists_its_sources(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        FakeAi::new().decides("question", 0.95).replies(Generated {
+            text: "Aim for **1.6 g of protein per kg** a day.".into(),
+            sources: vec![Source {
+                url: "https://example.org/protein".into(),
+                title: "Protein and muscle [meta-analysis]".into(),
+            }],
+            ..Generated::default()
+        }),
+    );
+    let member = onboarded_member().await?;
+
+    let answer = ask(&app, &member, "how much protein should I eat to build muscle?").await?;
+
+    assert!(ai.generations()[0].web_search);
+    assert_eq!(
+        answer.text,
+        "Aim for **1.6 g of protein per kg** a day.\n\n**Sources**\n\
+         - [Protein and muscle meta-analysis](https://example.org/protein)"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deep_seek_members_research_through_their_open_router_key(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("question", 0.95)
+            .replies(calling("research", json!({ "query": "creatine for skinny lifters" })))
+            .replies(Generated {
+                text: "Creatine adds about 1 kg in a month.".into(),
+                sources: vec![Source {
+                    url: "https://example.org/creatine".into(),
+                    title: "Creatine review".into(),
+                }],
+                ..Generated::default()
+            })
+            .replies(Generated {
+                text: "Yes: **3–5 g a day** ([review](https://example.org/creatine)).".into(),
+                ..Generated::default()
+            }),
+    );
+    let member = onboarded_member().await?;
+    let mut connection = AiConnection::of(member.id).await?.expect("a connection");
+    update!(connection {
+        provider: Provider::DeepSeek,
+        main_model: Some("deepseek-chat"),
+        jev_key: Some("sk-or-v1-jev"),
+        jev_key_last4: Some("-jev")
+    })
+    .await?;
+
+    let answer = ask(&app, &member, "should I take creatine?").await?;
+
+    let generations = ai.generations();
+    assert!(!generations[0].web_search);
+    assert!(generations[0].tools.iter().any(|tool| tool.name == "research"));
+    assert!(generations[1].web_search);
+    let models: Vec<String> = ai
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Generate { model, .. } => Some(model),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(models, ["deepseek-chat", "deepseek/deepseek-v3.2", "deepseek-chat"]);
+    assert_eq!(
+        answer.text,
+        "Yes: **3–5 g a day** ([review](https://example.org/creatine))."
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deep_seek_without_an_open_router_key_answers_without_the_web(app: Application) -> laravel::Result<()> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let ai = fake_ai(
+        &app,
+        FakeAi::new().decides("question", 0.95).replies(Generated {
+            text: "Around 1.6 g per kg.".into(),
+            ..Generated::default()
+        }),
+    );
+    let member = onboarded_member().await?;
+    let mut connection = AiConnection::of(member.id).await?.expect("a connection");
+    update!(connection {
+        provider: Provider::DeepSeek,
+        main_model: Some("deepseek-chat")
+    })
+    .await?;
+
+    ask(&app, &member, "how much protein?").await?;
+
+    let generation = &ai.generations()[0];
+    assert!(!generation.web_search);
+    assert!(generation.tools.iter().all(|tool| tool.name != "research"));
+    assert!(generation.system.contains("can't search the web"));
 
     Ok(())
 }

@@ -123,6 +123,7 @@ async fn an_empty_account_needs_the_member(_app: Application) -> laravel::Result
         system: "Be brief.".into(),
         messages: vec![Message::user("hi")],
         tools: vec![],
+        ..Generation::default()
     };
 
     let error = ProviderClient
@@ -256,6 +257,7 @@ async fn generation_sends_photos_and_reads_tool_calls(_app: Application) -> lara
             description: "Log a Meal".into(),
             parameters: json!({ "type": "object" }),
         }],
+        ..Generation::default()
     };
 
     let generated = ProviderClient
@@ -294,6 +296,7 @@ async fn tool_results_go_back_to_the_model_with_their_call(_app: Application) ->
             Message::tool_result(&call, &json!({ "kg": 57.2 })),
         ],
         tools: vec![],
+        ..Generation::default()
     };
 
     ProviderClient
@@ -308,6 +311,59 @@ async fn tool_results_go_back_to_the_model_with_their_call(_app: Application) ->
             && messages[3]["tool_call_id"] == "call_1"
             && messages[3]["content"] == "{\"kg\":57.2}"
     });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn open_router_searches_the_web_and_returns_its_sources(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "openrouter.ai/api/v1/chat/completions",
+        json!({ "choices": [{ "message": {
+            "content": "About 1.6 g of protein per kg.",
+            "annotations": [
+                { "type": "url_citation", "url_citation": { "url": "https://example.org/protein", "title": "Protein meta-analysis" } },
+                { "type": "url_citation", "url_citation": { "url": "https://example.org/protein", "title": "Protein meta-analysis" } },
+            ],
+        }}] }),
+    );
+    let generation = Generation {
+        system: "Advise.".into(),
+        messages: vec![Message::user("how much protein to build muscle?")],
+        web_search: true,
+        ..Generation::default()
+    };
+
+    let generated = ProviderClient
+        .generate(&open_router(), "anthropic/claude-sonnet-4.5", &generation)
+        .await?;
+
+    assert_eq!(generated.sources.len(), 1);
+    assert_eq!(generated.sources[0].url, "https://example.org/protein");
+    assert_eq!(generated.sources[0].title, "Protein meta-analysis");
+    http.assert_sent(|request| request.data()["tools"][0]["type"] == "openrouter:web_search");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deep_seek_gets_no_web_search_tool(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "api.deepseek.com/chat/completions",
+        json!({ "choices": [{ "message": { "content": "Hi." } }] }),
+    );
+    let generation = Generation {
+        system: "Advise.".into(),
+        messages: vec![Message::user("hello")],
+        web_search: true,
+        ..Generation::default()
+    };
+
+    ProviderClient
+        .generate(&deep_seek(), "deepseek-chat", &generation)
+        .await?;
+
+    http.assert_sent(|request| request.data()["tools"].is_null());
 
     Ok(())
 }
@@ -329,6 +385,7 @@ async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Resul
         system: "Be brief.".into(),
         messages: vec![Message::user("bench 80x8")],
         tools: vec![],
+        ..Generation::default()
     };
 
     let chunks: Vec<Chunk> = ProviderClient

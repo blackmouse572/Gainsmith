@@ -38,6 +38,7 @@ pub async fn change(
         system: instructions(&current),
         messages: vec![ai::Message::user(&subject.text)],
         tools: vec![tool()],
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;

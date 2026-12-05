@@ -32,7 +32,7 @@ import { shrinkPhoto } from '@/lib/shrink-photo';
 const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
 type Props = { messages: ThreadMessage[]; composer: ComposerInfo; context: Context };
-type Answer = { intent: Intent; about_id?: number };
+type Answer = { intent?: Intent; about_id?: number; logged_at?: string };
 type Upload = { image: string; caption: string; progress: number };
 
 export default function Thread({ messages, composer, context }: Props) {
@@ -124,13 +124,13 @@ export default function Thread({ messages, composer, context }: Props) {
                     setSending(true);
                     setError(undefined);
                 },
-                onError: (errors) => setError(errors.text),
+                onError: (errors) => setError(errors.text ?? errors.logged_at),
                 onFinish: () => setSending(false),
             },
         );
 
     // A photo shows in the Thread at once with its upload progress, then as the Member's message the app reads...
-    const sendPhoto = async (text: string, original: File) => {
+    const sendPhoto = async (text: string, original: File, loggedAt?: string) => {
         setSending(true);
         setError(undefined);
         const photo = await shrinkPhoto(original);
@@ -139,14 +139,14 @@ export default function Thread({ messages, composer, context }: Props) {
 
         router.post(
             '/thread/messages',
-            { text, photo },
+            { text, photo, logged_at: loggedAt },
             {
                 forceFormData: true,
                 preserveScroll: true,
                 only: ['messages', 'today', 'context'],
                 onProgress: (event) =>
                     setUpload((upload) => upload && { ...upload, progress: event?.percentage ?? upload.progress }),
-                onError: (errors) => setError(errors.photo ?? errors.text),
+                onError: (errors) => setError(errors.photo ?? errors.text ?? errors.logged_at),
                 onFinish: () => {
                     setSending(false);
                     setUpload(undefined);
@@ -195,6 +195,11 @@ export default function Thread({ messages, composer, context }: Props) {
                                             from="member"
                                             text={message.text}
                                             time={clock.format(new Date(message.created_at))}
+                                            loggedFor={
+                                                message.logged_at
+                                                    ? `${dayAndTime(message.logged_at, composer.time_zone)}`
+                                                    : undefined
+                                            }
                                             reaction={message.reaction}
                                         />
                                     ) : message.cards[0]?.type === 'check_in' ? (
@@ -281,16 +286,32 @@ export default function Thread({ messages, composer, context }: Props) {
                 <div className="mx-auto w-full max-w-3xl px-4 pb-4">
                     <Composer
                         model={composer.model}
+                        timeZone={composer.time_zone}
+                        earliest={composer.earliest}
                         sending={sending}
                         working={running !== undefined}
                         error={error}
-                        onSend={(text, photo) => (photo ? sendPhoto(text, photo) : send(text))}
+                        onSend={(text, photo, loggedAt) =>
+                            photo ? sendPhoto(text, photo, loggedAt) : send(text, { logged_at: loggedAt })
+                        }
                         onStop={stop}
                     />
                 </div>
             </div>
         </AppLayout>
     );
+}
+
+/** "Thu 4 Dec, 07:30" in the Member's time zone. */
+function dayAndTime(at: string, timeZone: string) {
+    return new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone,
+    }).format(new Date(at));
 }
 
 /**

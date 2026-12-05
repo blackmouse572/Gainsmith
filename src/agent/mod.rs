@@ -375,15 +375,17 @@ async fn act(
     match intent {
         Intent::WeighIn => match weigh_in::find(&subject.text) {
             Some(weight_kg) => {
-                let days_back = crate::day::days_back(&subject.text).unwrap_or_default();
-                Ok(weigh_in::record(member, subject.id, weight_kg, days_back).await?)
+                let when = crate::day::When::days_back(crate::day::days_back(&subject.text).unwrap_or_default())
+                    .at_clock(crate::day::clock_in(&subject.text))
+                    .picked(subject.logged_at);
+                Ok(weigh_in::record(member, subject.id, weight_kg, when).await?)
             }
             None => Ok(Reply::new(
                 "What did you weigh, in kg? Just send the number, like 62.3.",
             )),
         },
         Intent::Meal => meal::log(ai, connection, member, subject, photo).await,
-        Intent::Workout => workout::log(ai, connection, member, &subject.text, subject.id).await,
+        Intent::Workout => workout::log(ai, connection, member, subject).await,
         Intent::Today => {
             let today = Today::of(member).await?;
             Ok(Reply::new(format!(
@@ -417,6 +419,7 @@ async fn chat(
         system: coach(&Memory::of(member_id).await?),
         messages: vec![ai::Message::user(text)],
         tools: Vec::new(),
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let mut stream = ai.stream(&connection.credentials(), main_model, &generation).await?;

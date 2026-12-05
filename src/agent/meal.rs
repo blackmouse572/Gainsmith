@@ -1,7 +1,6 @@
 use laravel::db;
 use laravel::model::{create, update};
-use laravel::prelude::*;
-use laravel::time::{Dates, Timestamp, civil};
+use laravel::time::{Timestamp, civil};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -58,12 +57,14 @@ pub async fn log(
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
     let generation = Generation {
         system: format!(
-            "{} Today is {}. When the Member says they ate it on an earlier day, like \"yesterday\", set days_ago.",
+            "{} Today is {}. When the Member says they ate it on an earlier day, like \"yesterday\", set days_ago. \
+             When they say what time they ate it, like \"at 7:30\" or \"lúc 7h\", set time.",
             if from_photo { PLATE_READER } else { NUTRITIONIST },
             today.strftime("%A %-d %B %Y")
         ),
         messages: vec![message],
         tools: vec![log_meal_tool()],
+        ..Generation::default()
     };
     let generated = generate(ai, connection, subject, from_photo, &generation).await?;
 
@@ -123,6 +124,9 @@ pub struct Draft {
     /// How many Days back the Member ate it: 0 for today, 1 for yesterday.
     #[serde(default)]
     pub days_ago: i64,
+    /// The local time the Member ate it, "07:30", when they said.
+    #[serde(default)]
+    pub time: Option<String>,
     pub items: Vec<DraftItem>,
     #[serde(default)]
     pub follow_up: Option<FollowUpDraft>,
@@ -190,18 +194,20 @@ async fn save_items(meal_id: i64, draft_items: &[DraftItem]) -> laravel::Result<
 }
 
 async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Result<Reply> {
-    let days_back = draft.days_ago.max(0);
-    if days_back > day::MOST_DAYS_BACK {
-        return Ok(Reply::new(day::TOO_FAR_BACK));
-    }
+    let when = day::When::days_back(draft.days_ago)
+        .at_clock(draft.time.as_deref().and_then(day::clock_in))
+        .picked(subject.logged_at);
     let now = laravel::now().timestamp();
+    let Some(mut eaten_at) = when.moment(now, &member.time_zone)? else {
+        return Ok(Reply::new(day::TOO_FAR_BACK));
+    };
     let today_date = day::of(now, &member.time_zone)?;
-    let mut eaten_at = now.minus(days_back.days());
     let local = eaten_at.in_tz(&member.time_zone)?;
     let named = draft.slot.as_deref().and_then(Slot::from_key);
     let slot = named.unwrap_or_else(|| Slot::at(local.hour(), local.minute()));
     let day = day::of(eaten_at, &member.time_zone)?;
-    if let (true, Some(slot)) = (days_back > 0, named) {
+    let backdated = day != today_date;
+    if let (true, false, Some(slot)) = (backdated, when.has_time(), named) {
         eaten_at = usual_time(slot, day, &member.time_zone)?;
     }
     let follow_up = draft.follow_up();
@@ -239,7 +245,7 @@ async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Resu
              confidence. Tap Edit on a line to fix it.",
             thousands(calories)
         )
-    } else if days_back == 0 {
+    } else if !backdated {
         format!(
             "Logged {} kcal. {} so far today, {}",
             thousands(calories),
@@ -316,6 +322,7 @@ fn meal_card(member: &User, meal: &Meal, activity_id: i64, items: &[FoodItem]) -
         items: items.iter().map(FoodItemView::from).collect(),
         photo_url: meal.photo_url(),
         low_confidence: Meal::is_low_confidence(items),
+        at: None,
         undone: false,
     }))
 }
@@ -446,6 +453,7 @@ pub(super) async fn answer(
             ai::Message::user(&message.text),
         ],
         tools: vec![log_meal_tool()],
+        ..Generation::default()
     };
     let generated = generate(ai, connection, message, from_photo, &generation).await?;
 
@@ -539,6 +547,10 @@ fn log_meal_tool() -> Tool {
                 "days_ago": {
                     "type": "integer",
                     "description": "0 when eaten today, 1 for yesterday, and so on."
+                },
+                "time": {
+                    "type": "string",
+                    "description": "The time of day the Member ate it, as HH:MM in 24 hours, only when they say it."
                 },
                 "slot": {
                     "type": "string",

@@ -31,6 +31,7 @@ pub async fn remember(
         system: instructions(&known),
         messages: vec![ai::Message::user(text)],
         tools: vec![remember_tool()],
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;

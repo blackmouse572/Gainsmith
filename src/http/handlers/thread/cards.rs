@@ -1,8 +1,9 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-use laravel::time::civil;
+use laravel::time::{Timestamp, civil};
 
+use crate::day;
 use crate::models::{
     Activity, Card, CheckIn, ConfirmState, Exercise, FoodItem, FoodItemView, Meal, Message, PlanCardState,
     TrainingPlan, User, WeeklyReview, WeeklyReviewCard, WeighIn, Workout, WorkoutCardExercise, WorkoutCardSet,
@@ -78,12 +79,19 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
         }
     }
 
+    let moment = Moment {
+        today: day::of(laravel::now().timestamp(), &member.time_zone)?,
+        time_zone: &member.time_zone,
+    };
     for card in messages.iter_mut().flat_map(|message| message.cards.iter_mut()) {
         if let Some(activity_id) = card.activity_id() {
             card.mark_undone(undone.contains(&activity_id) || entries.is_gone(card));
         }
         match card {
             Card::Meal(card) => {
+                if let Some(at) = entries.meals.get(&card.meal_id) {
+                    (card.time, card.at) = (moment.time(*at)?, moment.local(*at)?);
+                }
                 if let Some(items) = items.get(&card.meal_id) {
                     card.items = items.iter().map(FoodItemView::from).collect();
                     card.low_confidence = Meal::is_low_confidence(items);
@@ -95,9 +103,16 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
             Card::WeighIn(card) => {
                 if let Some(weigh_in) = entries.weigh_in(card.activity_id) {
                     card.weight_kg = weigh_in.weight_kg;
+                    card.weighed_at = weigh_in.weighed_at;
+                    card.day = day::of(weigh_in.weighed_at, &member.time_zone)?;
+                    (card.time, card.at) = (moment.time(weigh_in.weighed_at)?, moment.local(weigh_in.weighed_at)?);
                 }
             }
             Card::Workout(card) => {
+                if let Some(at) = entries.workouts.get(&card.workout_id) {
+                    card.day = day::of(*at, &member.time_zone)?;
+                    (card.time, card.at) = (moment.time(*at)?, moment.local(*at)?);
+                }
                 if let Some(exercises) = entries.exercises_of(card.workout_id, &card.exercises) {
                     card.exercises = exercises;
                 }
@@ -138,6 +153,30 @@ pub async fn refresh(member: &User, mut messages: Vec<Message>) -> laravel::Resu
     }
 
     Ok(messages)
+}
+
+/// How a Card shows when its Entry happened.
+struct Moment<'a> {
+    today: civil::Date,
+    time_zone: &'a str,
+}
+
+impl Moment<'_> {
+    /// "07:30" today, "Thu 4 Dec · 07:30" on an earlier Day.
+    fn time(&self, at: Timestamp) -> laravel::Result<String> {
+        let clock = day::clock(at, self.time_zone)?;
+        let on = day::of(at, self.time_zone)?;
+        if on == self.today {
+            return Ok(clock);
+        }
+
+        Ok(format!("{} · {clock}", on.strftime("%a %-d %b")))
+    }
+
+    /// "2026-12-04T07:30", where Change time starts.
+    fn local(&self, at: Timestamp) -> laravel::Result<Option<String>> {
+        Ok(Some(at.in_tz(self.time_zone)?.strftime("%Y-%m-%dT%H:%M").to_string()))
+    }
 }
 
 async fn weekly_reviews(member_id: i64, ids: Vec<i64>) -> laravel::Result<HashMap<i64, WeeklyReviewCard>> {
@@ -216,11 +255,13 @@ async fn items_by_meal(meal_ids: Vec<i64>) -> laravel::Result<HashMap<i64, Vec<F
 
 /// The Entries behind a page's Cards as they are now, so corrected and removed ones show.
 struct Entries {
-    meal_ids: Vec<i64>,
+    /// Meal id to when it was eaten.
+    meals: HashMap<i64, Timestamp>,
     /// Activity id to Weigh-in id, for the Weigh-in Cards.
     weighed: Vec<(i64, i64)>,
     weigh_ins: Vec<WeighIn>,
-    workouts: Vec<i64>,
+    /// Workout id to when it was done.
+    workouts: HashMap<i64, Timestamp>,
     sets: Vec<WorkoutSet>,
     exercises: Vec<Exercise>,
 }
@@ -237,15 +278,15 @@ impl Entries {
             }
         }
 
-        let meal_ids = if meal_ids.is_empty() {
-            Vec::new()
+        let meals = if meal_ids.is_empty() {
+            HashMap::new()
         } else {
             Meal::query()
                 .filter(Meal::id.is_in(meal_ids))
                 .get()
                 .await?
                 .into_iter()
-                .map(|meal| meal.id)
+                .map(|meal| (meal.id, meal.eaten_at))
                 .collect()
         };
         let weighed: Vec<(i64, i64)> = if weighed.is_empty() {
@@ -266,17 +307,17 @@ impl Entries {
             WeighIn::query().filter(WeighIn::id.is_in(weigh_in_ids)).get().await?
         };
         let (workouts, sets) = if workout_ids.is_empty() {
-            (Vec::new(), Vec::new())
+            (HashMap::new(), Vec::new())
         } else {
-            let workouts: Vec<i64> = Workout::query()
+            let workouts: HashMap<i64, Timestamp> = Workout::query()
                 .filter(Workout::id.is_in(workout_ids))
                 .get()
                 .await?
                 .into_iter()
-                .map(|workout| workout.id)
+                .map(|workout| (workout.id, workout.performed_at))
                 .collect();
             let sets = WorkoutSet::query()
-                .filter(WorkoutSet::workout_id.is_in(workouts.clone()))
+                .filter(WorkoutSet::workout_id.is_in(workouts.keys().copied().collect::<Vec<_>>()))
                 .order_by(WorkoutSet::position.asc())
                 .get()
                 .await?;
@@ -290,7 +331,7 @@ impl Entries {
         };
 
         Ok(Self {
-            meal_ids,
+            meals,
             weighed,
             weigh_ins,
             workouts,
@@ -302,8 +343,8 @@ impl Entries {
     /// The Entry a Card logged was removed by a correction.
     fn is_gone(&self, card: &Card) -> bool {
         match card {
-            Card::Meal(card) => !self.meal_ids.contains(&card.meal_id),
-            Card::Workout(card) => !self.workouts.contains(&card.workout_id),
+            Card::Meal(card) => !self.meals.contains_key(&card.meal_id),
+            Card::Workout(card) => !self.workouts.contains_key(&card.workout_id),
             Card::WeighIn(card) => self.weigh_in(card.activity_id).is_none(),
             _ => false,
         }
@@ -317,7 +358,7 @@ impl Entries {
 
     /// The Workout's sets as they are now, grouped by Exercise in the order they were done.
     fn exercises_of(&self, workout_id: i64, logged: &[WorkoutCardExercise]) -> Option<Vec<WorkoutCardExercise>> {
-        if !self.workouts.contains(&workout_id) {
+        if !self.workouts.contains_key(&workout_id) {
             return None;
         }
 

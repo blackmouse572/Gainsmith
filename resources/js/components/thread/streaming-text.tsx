@@ -1,3 +1,5 @@
+import { MarkdownText } from '@/components/thread/markdown-text';
+
 /** The app's reply while it is written: the text so far, a plate-red caret and a status line naming the job. */
 export function StreamingText({ status, text }: { status: string; text: string }) {
     return (
@@ -7,10 +9,10 @@ export function StreamingText({ status, text }: { status: string; text: string }
                 {status}
             </span>
             {text && (
-                <p className="text-base leading-relaxed">
-                    {text}
-                    <span className="ml-0.5 inline-block h-[1.1em] w-0.5 animate-pulse bg-plate align-[-3px]" />
-                </p>
+                <div className="text-base leading-relaxed">
+                    <MarkdownText text={text} />
+                    <span className="mt-1 inline-block h-[1.1em] w-0.5 animate-pulse bg-plate" />
+                </div>
             )}
         </div>
     );
