@@ -52,7 +52,7 @@ impl Activity {
     /// Records a correction to an Entry, keeping the Entry as it was before.
     pub async fn record_change(
         member_id: i64,
-        message_id: i64,
+        message_id: impl Into<Option<i64>>,
         action: Action,
         before: Snapshot,
         subject_id: i64,
@@ -60,10 +60,11 @@ impl Activity {
     ) -> laravel::Result<Self> {
         let subject_type = before.subject();
         let before = Some(Json(before));
+        let message_id = message_id.into();
 
         create!(Activity {
             user_id: member_id,
-            message_id: Some(message_id),
+            message_id,
             subject_type,
             subject_id,
             action,

@@ -29,6 +29,8 @@ pub struct Message {
     pub steers_id: Option<i64>,
     /// The other side's emoji: the Member's on an agent message, the agent's on a Member message.
     pub reaction: Option<String>,
+    /// The earlier moment the Member picked in the composer: what this message logs happened then.
+    pub logged_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -166,13 +168,18 @@ impl Intent {
             Intent::WeighIn => "The Member reports their body weight.",
             Intent::Meal => "The Member reports food or drink they had or are about to have.",
             Intent::Workout => "The Member reports exercises, sets or a training session.",
-            Intent::Correction => "The Member wants to change, delete or undo something already logged.",
+            Intent::Correction => {
+                "The Member wants to change, delete, undo or move to another time something already logged."
+            }
             Intent::Today => "The Member asks how they are doing today or how much is left of their Daily Target.",
             Intent::CheckIn => {
                 "The Member asks to be reminded or checked on at a later time, or mentions something worth asking \
                  about later, such as an injury, feeling ill or a missed session."
             }
-            Intent::Question => "The Member asks a question about food, training, progress or the app.",
+            Intent::Question => {
+                "The Member asks a question about food, training, progress or the app, or asks for advice or to \
+                 research or look something up."
+            }
             Intent::SmallTalk => "Greetings, thanks or chat that logs nothing.",
             Intent::TrainingPlan => {
                 "The Member shares a new Training Plan from their PT, or asks to replace or change their plan."
@@ -265,6 +272,9 @@ pub struct WeighInCard {
     pub day: civil::Date,
     pub average_7d: f64,
     pub change_week: Option<f64>,
+    /// The local moment, "2026-12-04T07:30", for Change time. Set each time the Thread loads.
+    #[serde(default)]
+    pub at: Option<String>,
     #[serde(default)]
     pub undone: bool,
 }
@@ -322,6 +332,9 @@ pub struct WorkoutCard {
     /// How the Workout compares with the Planned Day for its Day, when the Member has a Training Plan.
     #[serde(default)]
     pub planned: Option<PlannedProgress>,
+    /// The local moment, "2026-12-04T07:30", for Change time. Set each time the Thread loads.
+    #[serde(default)]
+    pub at: Option<String>,
     #[serde(default)]
     pub undone: bool,
 }
@@ -351,6 +364,9 @@ pub struct MealCard {
     /// Some Food Item is still a best guess. Read from the Food Items each time the Thread loads.
     #[serde(default)]
     pub low_confidence: bool,
+    /// The local moment, "2026-12-04T07:30", for Change time. Set each time the Thread loads.
+    #[serde(default)]
+    pub at: Option<String>,
     #[serde(default)]
     pub undone: bool,
 }

@@ -26,13 +26,13 @@ pub fn find(text: &str) -> Option<f64> {
 }
 
 /// Records the Weigh-in and its Activity item together, then describes it as text and a Weigh-in Card.
-/// `days_back` Days ago when the Member says so, like "yesterday 62.1".
-pub async fn record(member: &User, message_id: i64, weight_kg: f64, days_back: i64) -> laravel::Result<Reply> {
-    if days_back > day::MOST_DAYS_BACK {
-        return Ok(Reply::new(day::TOO_FAR_BACK));
-    }
+/// Earlier when the Member says so, like "yesterday 62.1", or picked a time in the composer.
+pub async fn record(member: &User, message_id: i64, weight_kg: f64, when: day::When) -> laravel::Result<Reply> {
     let now = laravel::now().timestamp();
-    let weighed_at = now.minus(days_back.max(0).days());
+    let Some(weighed_at) = when.moment(now, &member.time_zone)? else {
+        return Ok(Reply::new(day::TOO_FAR_BACK));
+    };
+    let today = day::of(now, &member.time_zone)?;
 
     let (weigh_in, activity) = db::transaction(async |_tx| {
         let weigh_in = create!(WeighIn {
@@ -62,15 +62,14 @@ pub async fn record(member: &User, message_id: i64, weight_kg: f64, days_back: i
         day: day::of(weighed_at, &member.time_zone)?,
         average_7d: average_7d(member.id, weighed_at).await?,
         change_week: change_week(&weigh_in).await?,
+        at: None,
         undone: false,
     };
 
-    let mut text = text(&card, &member.time_zone, days_back > 0)?;
-    if days_back > 0 {
-        text.push_str(&format!(
-            " It counts for {}.",
-            day::label(card.day, day::of(now, &member.time_zone)?)
-        ));
+    let backdated = card.day != today;
+    let mut text = text(&card, &member.time_zone, backdated)?;
+    if backdated {
+        text.push_str(&format!(" It counts for {}.", day::label(card.day, today)));
     }
 
     Ok(Reply::new(text).card(Card::WeighIn(card)))

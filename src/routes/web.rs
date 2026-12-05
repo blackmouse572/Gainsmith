@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::activity::undo;
+use crate::http::handlers::activity::{time as entry_time, undo};
 use crate::http::handlers::ai_connection::{check, jev_key, key, models};
 use crate::http::handlers::check_ins::confirmation;
 use crate::http::handlers::exercises::merge;
@@ -69,6 +69,7 @@ pub fn routes(route: &mut Router) {
             route.post("/messages/{message}/retry", retries::store);
             route.put("/messages/{message}/reaction", reactions::update);
             route.post("/activity/{activity}/undo", undo::store);
+            route.put("/activity/{activity}/time", entry_time::update);
             route.post("/training-plans/{training_plan}/confirmation", plan_confirmation::store);
             route.delete("/training-plans/{training_plan}", training_plans::destroy);
             route.put("/food-items/{food_item}", food_items::update);

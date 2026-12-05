@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{
     AiClient, AiError, CatalogueModel, Chunk, Credentials, Decided, Decision, Generated, Generation, Image, JEV,
-    Provider, Role, TextStream, ToolCall, Usage,
+    Provider, Role, Source, TextStream, ToolCall, Usage,
 };
 
 /// The live client, for whichever provider the Member's credentials name.
@@ -125,7 +125,7 @@ impl AiClient for ProviderClient {
         let provider = credentials.provider;
         let request = api(credentials)
             .post("/chat/completions")
-            .json(chat_body(model, generation, false));
+            .json(chat_body(provider, model, generation, false));
         let body = json_of(provider, &send(provider, request).await?)?;
 
         read_completion(provider, &body)
@@ -140,7 +140,7 @@ impl AiClient for ProviderClient {
         let provider = credentials.provider;
         let response = api(credentials)
             .post("/chat/completions")
-            .json(chat_body(model, generation, true))
+            .json(chat_body(provider, model, generation, true))
             .stream()
             .await
             .map_err(|_| AiError::Unreachable { provider })?;
@@ -302,9 +302,9 @@ async fn decide_with_chat(
                  Use a low confidence when you are unsure."
                 .to_owned(),
         messages: vec![prompt],
-        tools: Vec::new(),
+        ..Generation::default()
     };
-    let mut body = chat_body(model, &generation, false);
+    let mut body = chat_body(provider, model, &generation, false);
     body["response_format"] = json!({ "type": "json_object" });
 
     let reply = json_of(
@@ -346,7 +346,7 @@ fn image_part(image: &Image) -> Value {
     json!({ "type": "image_url", "image_url": { "url": image.data_url() } })
 }
 
-fn chat_body(model: &str, generation: &Generation, stream: bool) -> Value {
+fn chat_body(provider: Provider, model: &str, generation: &Generation, stream: bool) -> Value {
     let mut messages = vec![json!({ "role": "system", "content": generation.system })];
     messages.extend(generation.messages.iter().map(chat_message));
 
@@ -354,20 +354,52 @@ fn chat_body(model: &str, generation: &Generation, stream: bool) -> Value {
     if stream {
         body["stream_options"] = json!({ "include_usage": true });
     }
-    if !generation.tools.is_empty() {
-        body["tools"] = generation
-            .tools
-            .iter()
-            .map(|tool| {
-                json!({
-                    "type": "function",
-                    "function": { "name": tool.name, "description": tool.description, "parameters": tool.parameters },
-                })
+    let mut tools: Vec<Value> = generation
+        .tools
+        .iter()
+        .map(|tool| {
+            json!({
+                "type": "function",
+                "function": { "name": tool.name, "description": tool.description, "parameters": tool.parameters },
             })
-            .collect();
+        })
+        .collect();
+    if generation.web_search && provider == Provider::OpenRouter {
+        tools.push(json!({ "type": "openrouter:web_search", "parameters": { "max_results": WEB_RESULTS } }));
+    }
+    if !tools.is_empty() {
+        body["tools"] = json!(tools);
     }
 
     body
+}
+
+/// Pages one web search reads. OpenRouter bills each result, so a few keep the Member's cost low.
+const WEB_RESULTS: u64 = 5;
+
+/// The pages OpenRouter's web search cited, once each, as `url_citation` annotations on the message.
+fn sources_of(message: &Value) -> Vec<Source> {
+    let mut sources: Vec<Source> = Vec::new();
+    for citation in message["annotations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|annotation| annotation["type"] == "url_citation")
+        .map(|annotation| &annotation["url_citation"])
+    {
+        let Some(url) = citation["url"].as_str().filter(|url| url.starts_with("http")) else {
+            continue;
+        };
+        if sources.iter().any(|source| source.url == url) {
+            continue;
+        }
+        sources.push(Source {
+            url: url.to_owned(),
+            title: citation["title"].as_str().unwrap_or(url).trim().to_owned(),
+        });
+    }
+
+    sources
 }
 
 fn chat_message(message: &super::Message) -> Value {
@@ -422,6 +454,7 @@ fn read_completion(provider: Provider, body: &Value) -> Result<Generated, AiErro
         text: message["content"].as_str().unwrap_or_default().to_owned(),
         tool_calls,
         usage: usage_of(&body["usage"]),
+        sources: sources_of(message),
     })
 }
 

@@ -68,6 +68,7 @@ pub async fn read(
         system: READER.into(),
         messages: vec![message],
         tools: vec![save_plan_tool()],
+        ..Generation::default()
     };
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
