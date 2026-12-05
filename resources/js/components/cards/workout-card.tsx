@@ -2,11 +2,12 @@ import { EntryActions } from '@/components/cards/card-shell';
 import { SetRow, SetRows } from '@/components/cards/set-row';
 import { setsLabel } from '@/components/plan/types';
 import type { WorkoutCardData, WorkoutSetData } from '@/components/thread/types';
-import { formatKg } from '@/lib/format';
+import { formatLoad, type Units, useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 /** Workout Card: each Exercise with its sets in set notation, the note, and Undo. */
 export function WorkoutCard({ card }: { card: WorkoutCardData }) {
+    const units = useUnits();
     const sets = card.exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
 
     return (
@@ -31,7 +32,7 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                         <SetRow
                             key={`${exercise.exercise_id}-${index}`}
                             exercise={exercise.name}
-                            sets={setNotation(exercise.sets)}
+                            sets={setNotation(exercise.sets, units)}
                             badge={exercise.new ? 'New' : undefined}
                         />
                     ))}
@@ -39,7 +40,7 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                         <SetRow
                             key={`planned-${index}`}
                             exercise={exercise.name}
-                            sets={setsLabel(exercise)}
+                            sets={setsLabel(exercise, units)}
                             status="planned"
                         />
                     ))}
@@ -59,8 +60,10 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
 }
 
 /** "80×8 · 80×8 · 80×7"; a bodyweight set is "×10". */
-export function setNotation(sets: WorkoutSetData[]) {
-    return sets.map((set) => `${set.weight_kg === null ? '' : formatKg(set.weight_kg)}×${set.reps}`).join(' · ');
+export function setNotation(sets: WorkoutSetData[], units: Units) {
+    return sets
+        .map((set) => `${set.weight_kg === null ? '' : formatLoad(set.weight_kg, units)}×${set.reps}`)
+        .join(' · ');
 }
 
 function plural(count: number, noun: string) {

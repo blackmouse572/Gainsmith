@@ -4,6 +4,8 @@ import { CartesianGrid, ComposedChart, Line, Scatter, XAxis, YAxis } from 'recha
 import { Card, CardContent, CardKicker, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 
+import { formatBodyWeight, type Units, useUnits, weightUnit, weightValue } from '@/lib/units';
+
 import { formatDay, signedKg, type Weight, type WeightDay, WEIGH_INS_FOR_AN_AVERAGE } from './types';
 import { ChartLegend, ChartEmpty } from './chart-parts';
 
@@ -14,6 +16,15 @@ const config = {
 } satisfies ChartConfig;
 
 export function WeightChart({ weight, today }: { weight: Weight; today: string }) {
+    const units = useUnits();
+    const unit = weightUnit(units);
+    const inUnits = (kg: number | null) => (kg === null ? null : weightValue(kg, units));
+    const days = weight.days.map((day) => ({
+        ...day,
+        weight_kg: inUnits(day.weight_kg),
+        average_kg: inUnits(day.average_kg),
+        target_kg: inUnits(day.target_kg),
+    }));
     const averaged = weight.average_kg !== null;
     const toGo = Math.max(WEIGH_INS_FOR_AN_AVERAGE - weight.weigh_ins, 0);
 
@@ -23,17 +34,18 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
                 <CardKicker>Weight · daily Weigh-ins</CardKicker>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-                <CardTitle className="text-lg">{title(weight)}</CardTitle>
+                <CardTitle className="text-lg">{title(weight, units)}</CardTitle>
                 {weight.weigh_ins === 0 ? (
                     <ChartEmpty icon={<WeightHanging />} title="No Weigh-ins yet">
-                        Tell the Thread your weight after the bathroom in the morning, like "61.2 kg". After{' '}
-                        {WEIGH_INS_FOR_AN_AVERAGE} Weigh-ins you'll see your 7-day average here.
+                        Tell the Thread your weight after the bathroom in the morning, like "
+                        {formatBodyWeight(61.2, units)}". After {WEIGH_INS_FOR_AN_AVERAGE} Weigh-ins you'll see your
+                        7-day average here.
                     </ChartEmpty>
                 ) : (
                     <>
                         <div className="relative">
                             <ChartContainer config={config} className="aspect-auto h-64 w-full">
-                                <ComposedChart data={weight.days} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <ComposedChart data={days} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                                     <CartesianGrid vertical={false} />
                                     <XAxis
                                         dataKey="day"
@@ -52,7 +64,7 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
                                             (max: number) => Math.ceil(max + 0.5),
                                         ]}
                                         allowDecimals={false}
-                                        tickFormatter={(kg: number) => `${kg} kg`}
+                                        tickFormatter={(value: number) => `${value} ${unit}`}
                                     />
                                     <ChartTooltip
                                         content={
@@ -63,7 +75,7 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
                                                         today,
                                                     )
                                                 }
-                                                formatter={(value) => `${Number(value).toFixed(1)} kg`}
+                                                formatter={(value) => `${Number(value).toFixed(1)} ${unit}`}
                                             />
                                         }
                                     />
@@ -100,7 +112,7 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
                                     </span>
                                     Then you'll see your 7-day average
                                     {weight.pace_kg !== null &&
-                                        ` against a target pace of ${signedKg(weight.pace_kg)} a week`}
+                                        ` against a target pace of ${signedKg(weight.pace_kg, units)} a week`}
                                     .
                                 </p>
                             )}
@@ -111,7 +123,7 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
                                 averaged && { label: '7-day average', mark: 'line', color: 'var(--color-chart-2)' },
                                 averaged &&
                                     weight.pace_kg !== null && {
-                                        label: `Target pace, ${signedKg(weight.pace_kg)} a week`,
+                                        label: `Target pace, ${signedKg(weight.pace_kg, units)} a week`,
                                         mark: 'dashed',
                                         color: 'var(--color-chart-3)',
                                     },
@@ -124,15 +136,15 @@ export function WeightChart({ weight, today }: { weight: Weight; today: string }
     );
 }
 
-function title(weight: Weight) {
+function title(weight: Weight, units: Units) {
     if (weight.average_kg !== null) {
-        const change = weight.week_change_kg === null ? '' : `, ${signedKg(weight.week_change_kg)} on last week`;
-        return `${weight.average_kg.toFixed(1)} kg 7-day average${change}`;
+        const change = weight.week_change_kg === null ? '' : `, ${signedKg(weight.week_change_kg, units)} on last week`;
+        return `${formatBodyWeight(weight.average_kg, units)} 7-day average${change}`;
     }
     if (weight.latest_kg !== null) {
         return weight.weigh_ins === 1
-            ? `${weight.latest_kg.toFixed(1)} kg, your first Weigh-in`
-            : `${weight.latest_kg.toFixed(1)} kg, your latest Weigh-in`;
+            ? `${formatBodyWeight(weight.latest_kg, units)}, your first Weigh-in`
+            : `${formatBodyWeight(weight.latest_kg, units)}, your latest Weigh-in`;
     }
     return 'Your weight trend';
 }

@@ -90,7 +90,40 @@
         border-color: color-mix(in srgb, var(--color-plate) 70%, #000);
     }
 
+    /* Dark follows the device unless the Member picked Light or Dark in Settings. */
     @media (prefers-color-scheme: dark) {
+        :where(:root:not([data-theme='light'])) {
+            [data-slot='button'] {
+                --hi: rgb(255 255 255 / 0.55);
+                --lo: rgb(0 0 0 / 0.18);
+                --drop: 0 1px 2px rgb(0 0 0 / 0.5), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+                border-color: rgb(0 0 0 / 0.6);
+            }
+
+            [data-slot='button'][data-variant='secondary'],
+            [data-slot='button'][data-variant='outline'] {
+                --hi: rgb(255 255 255 / 0.08);
+                --lo: rgb(0 0 0 / 0.3);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--color-secondary) 85%, #fff) 0%,
+                    var(--color-secondary) 100%
+                );
+                border-color: #000;
+            }
+
+            [data-slot='button'][data-variant='ghost'] {
+                border-color: transparent;
+            }
+
+            [data-slot='button'][data-variant='destructive'] {
+                --hi: rgb(255 255 255 / 0.06);
+                border-color: color-mix(in srgb, var(--color-destructive) 40%, transparent);
+            }
+        }
+    }
+
+    :where(:root[data-theme='dark']) {
         [data-slot='button'] {
             --hi: rgb(255 255 255 / 0.55);
             --lo: rgb(0 0 0 / 0.18);

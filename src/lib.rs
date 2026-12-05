@@ -8,6 +8,7 @@ pub mod day;
 pub mod entries;
 pub mod evaluation;
 pub mod events;
+pub mod export;
 pub mod http;
 pub mod jobs;
 pub mod listeners;

@@ -1,3 +1,5 @@
+import { formatLoad, type Units, weightUnit, weightValue } from '@/lib/units';
+
 export type Range = 'week' | 'month' | 'quarter';
 
 export type WeightDay = {
@@ -78,10 +80,13 @@ export function formatKcal(value: number) {
     return value.toLocaleString('en-US');
 }
 
-export function signedKg(value: number) {
-    return `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value).toFixed(1)} kg`;
+export function signedKg(value: number, units: Units) {
+    const converted = weightValue(value, units);
+    return `${converted > 0 ? '+' : converted < 0 ? '−' : '±'}${Math.abs(converted).toFixed(1)} ${weightUnit(units)}`;
 }
 
-export function topSet(set: TopSet) {
-    return set.weight_kg === null ? `${set.reps} reps` : `${set.weight_kg} kg × ${set.reps}`;
+export function topSet(set: TopSet, units: Units) {
+    return set.weight_kg === null
+        ? `${set.reps} reps`
+        : `${formatLoad(set.weight_kg, units)} ${weightUnit(units)} × ${set.reps}`;
 }
