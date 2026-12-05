@@ -110,7 +110,7 @@ async fn workouts_csv(member: &User) -> laravel::Result<String> {
                 exercises.get(&set.exercise_id).cloned().unwrap_or_default(),
                 (number + 1).to_string(),
                 set.weight_kg.map(|kg| kg.to_string()).unwrap_or_default(),
-                set.reps.to_string(),
+                set.reps.map(|reps| reps.to_string()).unwrap_or_default(),
                 workout.note.clone().unwrap_or_default(),
             ]);
         }

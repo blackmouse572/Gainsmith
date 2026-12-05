@@ -31,6 +31,11 @@ pub const CONFIDENT: f64 = 0.75;
 
 const MOST_ANSWERS: usize = 3;
 
+/// How Gainsmith sounds wherever the main model writes to the Member.
+const PERSONALITY: &str = "Sound like an upbeat gym buddy with a bit of personality: warm, playful, quick with \
+a light joke or a hype line, and mirror the Member's tone and slang (\"bro\", \"=))\"). At most one emoji. Never \
+preachy, never robotic.";
+
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
 Answer in one to three short sentences. You can log weigh-ins, meals and workouts, and set reminders.";
 
@@ -493,6 +498,8 @@ async fn record_usage(
 /// Adds what every coach reply follows to a system prompt: the Member's language and units, their coaching
 /// instructions when they use them, and their Memories, so every answer respects them.
 fn for_member(mut system: String, member: &User, memories: &[Memory]) -> String {
+    system.push(' ');
+    system.push_str(PERSONALITY);
     system.push_str(&format!(
         "\n\nReply in {}, whatever language the Member writes in. Give weights and heights in {}; the app stores \
          kilograms, so convert.",

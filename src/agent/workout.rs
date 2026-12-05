@@ -1,5 +1,6 @@
-//! Workouts: "bench 80x8x3" or "squat 60 for 8, 8, 7, knee felt tight" become sets of weight × reps on the
-//! Member's own Exercises.
+//! Workouts: "bench 80x8x3", "squat 60 for 8, 8, 7, knee felt tight" or just "đẩy ngực, kéo xô, leg extension"
+//! become the Member's own Exercises, with sets of weight × reps when they give them. Exercises named without sets
+//! are kept on the Workout, and the Member's next sets for them fill them in.
 
 use laravel::db;
 use laravel::model::create;
@@ -12,19 +13,35 @@ use super::{CONFIDENT, Failure, Reply, record_usage};
 use crate::ai::{self, AiClient, Decision, Generation, Tool};
 use crate::day;
 use crate::models::{
-    Activity, AiConnection, Card, DayOutline, Exercise, Message, PlannedDay, PlannedProgress, Subject, Units, User,
-    Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
+    Action, Activity, AiConnection, Card, DayOutline, Exercise, Language, Message, PlannedDay, PlannedProgress,
+    Snapshot, Subject, Units, User, Workout, WorkoutCard, WorkoutCardExercise, WorkoutCardSet, WorkoutSet, kilograms,
 };
 
 const MOST_REPS: i64 = 100;
 const MOST_SETS: i64 = 20;
 const HEAVIEST_KG: f64 = 500.0;
 const NEW: &str = "new";
+/// How long Exercises named without sets wait for the Member to fill them in.
+const FILL_IN_HOURS: i64 = 12;
 
-const READER: &str = "You read workout logs for a gym tracker. Call log_workout once with every exercise the Member \
-did, named in the Member's own words and language. Give every set its weight in kg (null for bodyweight) and its reps, \
-and expand shorthand: \"80x8x3\" is three sets of 80 kg for 8 reps, \"60 for 8, 8, 7\" is three sets of 60 kg. \
-Put anything that is not a set, such as how it felt, in note.";
+const READER: &str = "You log workouts for a gym tracker. The Member writes in Vietnamese, English or a mix, often \
+as a quick list, with typos, gym slang, or a description of a machine instead of its name. Work out which exercise \
+each line is, the way an experienced coach would, and call log_workout once with every exercise they did.
+
+For each exercise give `name`: its standard gym name in English, in title case, like Bench Press, Lat Pulldown, \
+Leg Extension, Hip Thrust or Hip Abduction Machine. Translate Vietnamese (\"đẩy ngực\" is Bench Press, \"kéo xô\" is \
+Lat Pulldown, \"đá đùi\" is Leg Extension), fix typos (\"leg expendtion\" is Leg Extension, \"hip crush\" is Hip \
+Thrust) and name the machine they describe (\"máy mà cái chân xoạc sang 2 bên\" is Hip Abduction Machine). When one \
+of the Member's own Exercises is the same movement, use its name exactly. Put the Member's own words in `written`.
+
+Give the sets only when the Member gives them: weight in kg (null for bodyweight) and reps, with shorthand expanded \
+(\"80x8x3\" is three sets of 80 kg for 8 reps, \"60 for 8, 8, 7\" is three sets of 60 kg). When they only name an \
+exercise, leave its sets empty and never invent any. Put anything that is not a set, such as how it felt, in note.
+
+Write `reply`, what you say back: one or two short sentences, like an upbeat \
+gym buddy with a bit of personality and humour (match their tone, at most one emoji). Say what you logged in plain \
+words. When some exercises have no sets, log them anyway and ask for the sets in one easy question, with an example \
+in their words like \"đẩy ngực 60x10x3\". Never lecture.";
 
 /// What the Member did, as they wrote it, before names are matched to Exercises.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,12 +50,24 @@ pub struct Logged {
     pub note: Option<String>,
     /// When the Member did it.
     pub when: day::When,
+    /// What the main model says back, in the Member's language.
+    pub reply: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// The standard name, or the Member's words when plain matching read them.
     pub name: String,
+    /// The Member's own words, when the model named the Exercise differently.
+    pub written: Option<String>,
+    /// Empty when the Member named the Exercise without its sets.
     pub sets: Vec<Set>,
+}
+
+impl Line {
+    fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.name.as_str()).chain(self.written.as_deref())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,11 +76,22 @@ pub struct Set {
     pub reps: i64,
 }
 
+/// A logged line matched to one of the Member's Exercises.
+struct Done {
+    exercise: Exercise,
+    new: bool,
+    sets: Vec<Set>,
+}
+
 /// Plain matching: the whole message is set notation on Exercises the Member already has, so no model is needed.
 pub async fn is_known(member_id: i64, text: &str) -> laravel::Result<bool> {
-    let Some(logged) = parse(text) else {
-        return Ok(false);
-    };
+    match parse(text) {
+        Some(logged) => knows_all(member_id, &logged).await,
+        None => Ok(false),
+    }
+}
+
+async fn knows_all(member_id: i64, logged: &Logged) -> laravel::Result<bool> {
     for line in &logged.exercises {
         if Exercise::find_by_name(member_id, &line.name).await?.is_none() {
             return Ok(false);
@@ -61,7 +101,8 @@ pub async fn is_known(member_id: i64, text: &str) -> laravel::Result<bool> {
     Ok(true)
 }
 
-/// Reads the sets with plain matching first, then the main model, matches each name to an Exercise and records it.
+/// Reads plain set notation on known Exercises without a model; anything else goes to the main model, which names
+/// each Exercise properly. Then matches each name to an Exercise and records it.
 pub async fn log(
     ai: &dyn AiClient,
     connection: &AiConnection,
@@ -69,15 +110,17 @@ pub async fn log(
     subject: &Message,
 ) -> Result<Reply, Failure> {
     let (text, message_id) = (subject.text.as_str(), subject.id);
-    let logged = match parse(text) {
-        Some(logged) => in_kilograms(logged, member.units, text),
+    let vietnamese = member.language == Language::Vi;
+    let plain = match parse(text) {
+        Some(logged) if knows_all(member.id, &logged).await? => Some(in_kilograms(logged, member.units, text)),
+        _ => None,
+    };
+    let logged = match plain {
+        Some(logged) => logged,
         None => match extract(ai, connection, member, text, message_id).await? {
-            Some(logged) => logged,
-            None => {
-                return Ok(Reply::new(
-                    "I couldn't read the sets. Try it like \"bench 80x8x3\" or \"squat 60 for 8, 8, 7\".",
-                ));
-            }
+            Read::Logged(logged) => logged,
+            Read::Said(said) => return Ok(Reply::new(said)),
+            Read::Nothing => return Ok(Reply::new(unreadable(vietnamese))),
         },
     };
     let Some(performed_at) = logged
@@ -88,13 +131,34 @@ pub async fn log(
         return Ok(Reply::new(day::TOO_FAR_BACK));
     };
 
-    let mut exercises = Vec::with_capacity(logged.exercises.len());
+    let mut done: Vec<Done> = Vec::with_capacity(logged.exercises.len());
     for line in logged.exercises {
-        let (exercise, new) = resolve(ai, connection, member.id, message_id, &line.name).await?;
-        exercises.push((exercise, new, line.sets));
+        let (exercise, new) = resolve(ai, connection, member.id, message_id, &line).await?;
+        match done.iter_mut().find(|done| done.exercise.id == exercise.id) {
+            Some(same) => same.sets.extend(line.sets),
+            None => done.push(Done {
+                exercise,
+                new,
+                sets: line.sets,
+            }),
+        }
     }
 
-    Ok(record(member, message_id, exercises, logged.note, performed_at).await?)
+    let said = Said {
+        reply: logged.reply,
+        vietnamese,
+    };
+    Ok(record(member, message_id, done, logged.note, performed_at, said).await?)
+}
+
+fn unreadable(vietnamese: bool) -> &'static str {
+    if vietnamese {
+        "Ơ, mình chưa đọc ra bạn tập bài gì 😅 Cứ liệt kê tên bài là được, kiểu \"đẩy ngực, kéo xô\", có số thì \
+         thêm vào như \"đẩy ngực 60x10x3\"."
+    } else {
+        "Hmm, I couldn't tell which exercises you did 😅 Just list them, like \"bench, lat pulldown\", and add sets \
+         when you have them, like \"bench 80x8x3\"."
+    }
 }
 
 /// Plain notation is in the Member's units: pounds unless they are metric or wrote "kg".
@@ -132,6 +196,7 @@ pub fn parse(text: &str) -> Option<Logged> {
         if name.chars().any(char::is_alphabetic) {
             logged.exercises.push(Line {
                 name: name.to_owned(),
+                written: None,
                 sets: Vec::new(),
             });
         } else if !name.is_empty() {
@@ -204,11 +269,15 @@ struct ToolWorkout {
     days_ago: Option<i64>,
     #[serde(default)]
     time: Option<String>,
+    #[serde(default)]
+    reply: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct ToolExercise {
     name: String,
+    #[serde(default)]
+    written: Option<String>,
     #[serde(default)]
     sets: Vec<ToolSet>,
 }
@@ -219,26 +288,45 @@ struct ToolSet {
     reps: f64,
 }
 
-/// The main model reads what plain matching couldn't, through the log_workout tool.
+/// What the main model made of the message.
+enum Read {
+    Logged(Logged),
+    /// It answered in words instead, such as a question back.
+    Said(String),
+    Nothing,
+}
+
+/// The main model reads the log through the log_workout tool, naming each Exercise properly.
 async fn extract(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
     text: &str,
     message_id: i64,
-) -> Result<Option<Logged>, Failure> {
+) -> Result<Read, Failure> {
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
+    let mut system = format!(
+        "{READER}\n\nToday is {}. When the Member trained on an earlier day, like \"yesterday\" or \"hôm qua\", set \
+         days_ago. When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.",
+        today.strftime("%A %-d %B %Y")
+    );
+    if member.units != Units::Metric {
+        system.push_str(" The Member counts loads in pounds unless they write kg: convert every weight to kg.");
+    }
+    system.push_str(&format!(
+        "\n\nWrite `reply` in {}, whatever language the Member writes in.",
+        member.language.name()
+    ));
+    let known: Vec<String> = Exercise::of(member.id)
+        .await?
+        .into_iter()
+        .map(|exercise| exercise.name)
+        .collect();
+    if !known.is_empty() {
+        system.push_str(&format!("\n\nThe Member's Exercises so far: {}.", known.join(", ")));
+    }
     let generation = Generation {
-        system: format!(
-            "{READER} Today is {}. When the Member trained on an earlier day, like \"yesterday\", set days_ago. \
-             When they say what time, like \"at 18:00\" or \"lúc 6h chiều\", set time.{}",
-            today.strftime("%A %-d %B %Y"),
-            if member.units == Units::Metric {
-                ""
-            } else {
-                " The Member counts loads in pounds unless they write kg: convert every weight to kg."
-            }
-        ),
+        system,
         messages: vec![ai::Message::user(text)],
         tools: vec![log_workout()],
         ..Generation::default()
@@ -247,36 +335,55 @@ async fn extract(
     let generated = ai.generate(&connection.credentials(), main_model, &generation).await?;
     record_usage(connection, member.id, message_id, main_model, generated.usage).await?;
 
-    let Some(call) = generated.tool_calls.into_iter().find(|call| call.name == "log_workout") else {
-        return Ok(None);
-    };
-    let Ok(workout) = serde_json::from_value::<ToolWorkout>(call.arguments) else {
-        return Ok(None);
+    let said = generated.text.trim().to_owned();
+    let workout = generated
+        .tool_calls
+        .into_iter()
+        .find(|call| call.name == "log_workout")
+        .and_then(|call| serde_json::from_value::<ToolWorkout>(call.arguments).ok());
+    let Some(workout) = workout else {
+        return Ok(if said.is_empty() {
+            Read::Nothing
+        } else {
+            Read::Said(said)
+        });
     };
 
-    let exercises: Option<Vec<Line>> = workout
+    let exercises: Vec<Line> = workout
         .exercises
         .into_iter()
         .filter(|exercise| !exercise.name.trim().is_empty())
         .map(|exercise| {
-            let sets: Option<Vec<Set>> = exercise
+            let mut sets: Vec<Set> = exercise
                 .sets
                 .into_iter()
-                .map(|tool_set| set(tool_set.weight_kg, tool_set.reps.round() as i64))
+                .filter_map(|tool_set| set(tool_set.weight_kg, tool_set.reps.round() as i64))
                 .collect();
-            let sets = sets.filter(|sets| !sets.is_empty() && sets.len() <= MOST_SETS as usize * 3)?;
+            sets.truncate(MOST_SETS as usize * 3);
+            let name = exercise.name.trim().to_owned();
+            let written = exercise
+                .written
+                .map(|written| written.trim().to_owned())
+                .filter(|written| !written.is_empty() && *written != name);
 
-            Some(Line {
-                name: exercise.name.trim().to_owned(),
-                sets,
-            })
+            Line { name, written, sets }
         })
         .collect();
-    let Some(exercises) = exercises.filter(|exercises| !exercises.is_empty()) else {
-        return Ok(None);
-    };
+    if exercises.is_empty() {
+        return Ok(if said.is_empty() {
+            Read::Nothing
+        } else {
+            Read::Said(said)
+        });
+    }
 
-    Ok(Some(Logged {
+    let reply = workout
+        .reply
+        .map(|reply| reply.trim().to_owned())
+        .filter(|reply| !reply.is_empty())
+        .or((!said.is_empty()).then_some(said));
+
+    Ok(Read::Logged(Logged {
         exercises,
         note: workout
             .note
@@ -284,13 +391,14 @@ async fn extract(
             .filter(|note| !note.is_empty()),
         when: day::When::days_back(workout.days_ago.unwrap_or_default())
             .at_clock(workout.time.as_deref().and_then(day::clock_in)),
+        reply,
     }))
 }
 
 fn log_workout() -> Tool {
     Tool {
         name: "log_workout".into(),
-        description: "Log the exercises and sets the Member did.".into(),
+        description: "Log the exercises the Member did, with their sets when given.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
@@ -299,9 +407,11 @@ fn log_workout() -> Tool {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "name": { "type": "string", "description": "The exercise as the Member wrote it." },
+                            "name": { "type": "string", "description": "The standard gym name in English, like Bench Press." },
+                            "written": { "type": "string", "description": "The exercise in the Member's own words." },
                             "sets": {
                                 "type": "array",
+                                "description": "Only the sets the Member gave. Empty when they only named the exercise.",
                                 "items": {
                                     "type": "object",
                                     "properties": {
@@ -312,37 +422,49 @@ fn log_workout() -> Tool {
                                 }
                             }
                         },
-                        "required": ["name", "sets"]
+                        "required": ["name", "written", "sets"]
                     }
                 },
                 "note": { "type": ["string", "null"], "description": "Anything that is not a set." },
                 "days_ago": { "type": "integer", "description": "0 when done today, 1 for yesterday, and so on." },
-                "time": { "type": "string", "description": "The time of day, as HH:MM in 24 hours, only when the Member says it." }
+                "time": { "type": "string", "description": "The time of day, as HH:MM in 24 hours, only when the Member says it." },
+                "reply": { "type": "string", "description": "What you say back to the Member, in their language." }
             },
-            "required": ["exercises", "note"]
+            "required": ["exercises", "note", "reply"]
         }),
     }
 }
 
-/// Plain matching on names and aliases first, then the decision model choosing among the Member's Exercises plus
-/// "new". A name the models place on an Exercise becomes one of its aliases; anything else is a new Exercise.
+/// Plain matching on every name the line has first, then the decision model choosing among the Member's Exercises
+/// plus "new". The names a line carries become aliases of its Exercise, so the same words match plainly next time.
 async fn resolve(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member_id: i64,
     message_id: i64,
-    name: &str,
+    line: &Line,
 ) -> Result<(Exercise, bool), Failure> {
-    if let Some(exercise) = Exercise::find_by_name(member_id, name).await? {
-        return Ok((exercise, false));
+    for name in line.names() {
+        if let Some(exercise) = Exercise::find_by_name(member_id, name).await? {
+            remember_names(&exercise, line).await?;
+            return Ok((exercise, false));
+        }
     }
 
     let existing = Exercise::of(member_id).await?;
     if existing.is_empty() {
-        return Ok((Exercise::create_named(member_id, name).await?, true));
+        return Ok((create(member_id, line).await?, true));
     }
 
-    let mut decision = Decision::new("Which of the Member's Exercises is this, or is it a new one?").context(name);
+    let context = match &line.written {
+        Some(written) => format!("{} (the Member wrote \"{written}\")", line.name),
+        None => line.name.clone(),
+    };
+    let mut decision = Decision::new(
+        "Which of the Member's Exercises is this, or is it a new one? The same movement is the same Exercise \
+         however it is written: Vietnamese or English, short, misspelled or described.",
+    )
+    .context(&context);
     for exercise in &existing {
         let aliases = exercise.aliases().await?;
         decision = decision.option(
@@ -358,11 +480,26 @@ async fn resolve(
         .find(|exercise| picked.as_deref() == Some(key(exercise).as_str()))
     {
         Some(exercise) => {
-            exercise.add_alias(name).await?;
+            remember_names(&exercise, line).await?;
             Ok((exercise, false))
         }
-        None => Ok((Exercise::create_named(member_id, name).await?, true)),
+        None => Ok((create(member_id, line).await?, true)),
     }
+}
+
+async fn create(member_id: i64, line: &Line) -> laravel::Result<Exercise> {
+    let exercise = Exercise::create_named(member_id, &line.name).await?;
+    remember_names(&exercise, line).await?;
+
+    Ok(exercise)
+}
+
+async fn remember_names(exercise: &Exercise, line: &Line) -> laravel::Result<()> {
+    for name in line.names() {
+        exercise.add_alias(name).await?;
+    }
+
+    Ok(())
 }
 
 fn key(exercise: &Exercise) -> String {
@@ -397,26 +534,114 @@ async fn pick(
     Ok(None)
 }
 
+/// How the reply is worded: the main model's own words, or plain text in the Member's language.
+struct Said {
+    reply: Option<String>,
+    vietnamese: bool,
+}
+
 /// Records the Workout, its sets and its Activity item together, then describes it as text and a Workout Card.
+/// Sets for Exercises a recent Workout named without sets fill that Workout in instead of starting a new one.
 async fn record(
     member: &User,
     message_id: i64,
-    exercises: Vec<(Exercise, bool, Vec<Set>)>,
+    done: Vec<Done>,
     note: Option<String>,
     performed_at: Timestamp,
+    said: Said,
 ) -> laravel::Result<Reply> {
-    let now = laravel::now().timestamp();
-    let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
-    let summary = format!(
+    let summary = summary(&done);
+    let (workout, activity) = match waiting_for_sets(member, &done, performed_at).await? {
+        Some(workout) => fill_in(member, message_id, workout, &done, note, summary).await?,
+        None => start(member, message_id, &done, note, performed_at, summary).await?,
+    };
+
+    let exercises = card_exercises(&workout, &done).await?;
+    let planned_day = match workout.planned_day_id {
+        Some(id) => PlannedDay::find(id).await?,
+        None => None,
+    };
+    let planned = match planned_day {
+        Some(planned_day) => Some(progress(member, &planned_day.outline().await?, &workout, &exercises).await?),
+        None => None,
+    };
+    let card = WorkoutCard {
+        activity_id: activity.id,
+        workout_id: workout.id,
+        time: day::clock(workout.performed_at, &member.time_zone)?,
+        day: day::of(workout.performed_at, &member.time_zone)?,
+        exercises,
+        note: workout.note.clone(),
+        planned,
+        at: None,
+        undone: false,
+    };
+
+    let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
+    Ok(Reply::new(text(&card, said, today)).card(Card::Workout(card)))
+}
+
+fn summary(done: &[Done]) -> String {
+    format!(
         "Workout: {}",
-        exercises
-            .iter()
-            .map(|(exercise, _, sets)| format!("{} {}", exercise.name, plural(sets.len(), "set")))
+        done.iter()
+            .map(|done| match done.sets.len() {
+                0 => format!("{} (sets to come)", done.exercise.name),
+                count => format!("{} {}", done.exercise.name, plural(count, "set")),
+            })
             .collect::<Vec<_>>()
             .join(", ")
-    );
+    )
+}
 
-    let (workout, activity) = db::transaction(async |_tx| {
+/// The Member's latest Workout on the same Day, from the last few hours, that named one of these Exercises
+/// without sets and now gets them.
+async fn waiting_for_sets(member: &User, done: &[Done], performed_at: Timestamp) -> laravel::Result<Option<Workout>> {
+    let with_sets: Vec<i64> = done
+        .iter()
+        .filter(|done| !done.sets.is_empty())
+        .map(|done| done.exercise.id)
+        .collect();
+    if with_sets.is_empty() {
+        return Ok(None);
+    }
+
+    let day = day::of(performed_at, &member.time_zone)?;
+    let recent = Workout::query()
+        .filter(Workout::user_id.eq(member.id))
+        .filter(Workout::created_at.gt(laravel::now().timestamp().minus(FILL_IN_HOURS.hours())))
+        .order_by(Workout::created_at.desc())
+        .get()
+        .await?;
+    for workout in recent {
+        if day::of(workout.performed_at, &member.time_zone)? != day {
+            continue;
+        }
+        let waiting = WorkoutSet::query()
+            .filter(WorkoutSet::workout_id.eq(workout.id))
+            .filter(WorkoutSet::reps.is_null())
+            .filter(WorkoutSet::exercise_id.is_in(with_sets.clone()))
+            .first()
+            .await?;
+        if waiting.is_some() {
+            return Ok(Some(workout));
+        }
+    }
+
+    Ok(None)
+}
+
+async fn start(
+    member: &User,
+    message_id: i64,
+    done: &[Done],
+    note: Option<String>,
+    performed_at: Timestamp,
+    summary: String,
+) -> laravel::Result<(Workout, Activity)> {
+    let planned_day = PlannedDay::for_day(member.id, day::of(performed_at, &member.time_zone)?).await?;
+
+    db::transaction(async |_tx| {
         let workout = create!(Workout {
             user_id: member.id,
             message_id: Some(message_id),
@@ -426,69 +651,129 @@ async fn record(
         })
         .await?;
         let mut position = 0;
-        for (exercise, _, sets) in &exercises {
-            for set in sets {
-                position += 1;
-                create!(WorkoutSet {
-                    workout_id: workout.id,
-                    exercise_id: exercise.id,
-                    position,
-                    weight_kg: set.weight_kg,
-                    reps: set.reps,
-                })
-                .await?;
-            }
+        for done in done {
+            add_rows(workout.id, done, &mut position).await?;
         }
         let activity = create!(Activity {
             user_id: member.id,
             message_id: Some(message_id),
             subject_type: Subject::Workout,
             subject_id: workout.id,
-            summary,
+            summary: summary.clone(),
         })
         .await?;
 
         Ok((workout, activity))
     })
-    .await?;
+    .await
+}
 
-    let planned = match &planned_day {
-        Some(planned_day) => Some(progress(member, planned_day, &workout, &exercises).await?),
-        None => None,
-    };
-    let card = WorkoutCard {
-        activity_id: activity.id,
-        workout_id: workout.id,
-        time: day::clock(performed_at, &member.time_zone)?,
-        day: day::of(performed_at, &member.time_zone)?,
-        exercises: exercises
-            .into_iter()
-            .map(|(exercise, new, sets)| WorkoutCardExercise {
-                exercise_id: exercise.id,
-                name: exercise.name,
-                new,
-                sets: sets
-                    .into_iter()
-                    .map(|set| WorkoutCardSet {
-                        weight_kg: set.weight_kg,
-                        reps: set.reps,
-                    })
-                    .collect(),
-            })
-            .collect(),
-        note,
-        planned,
-        at: None,
-        undone: false,
-    };
+/// Puts the sets in place of the Exercises waiting for them, adds anything else to the same Workout, and keeps the
+/// Workout as it was so Undo can put it back.
+async fn fill_in(
+    member: &User,
+    message_id: i64,
+    mut workout: Workout,
+    done: &[Done],
+    note: Option<String>,
+    summary: String,
+) -> laravel::Result<(Workout, Activity)> {
+    let before = Snapshot::of_workout(&workout).await?;
+    let rows = WorkoutSet::query()
+        .filter(WorkoutSet::workout_id.eq(workout.id))
+        .get()
+        .await?;
+    let mut position = rows.iter().map(|row| row.position).max().unwrap_or_default();
 
-    let mut text = text(&card);
-    let today = day::of(now, &member.time_zone)?;
-    if card.day != today {
-        text.push_str(&format!(" It counts for {}.", day::label(card.day, today)));
+    db::transaction(async |_tx| {
+        for done in done {
+            let on_workout = rows.iter().any(|row| row.exercise_id == done.exercise.id);
+            if done.sets.is_empty() && on_workout {
+                continue;
+            }
+            WorkoutSet::query()
+                .filter(WorkoutSet::workout_id.eq(workout.id))
+                .filter(WorkoutSet::exercise_id.eq(done.exercise.id))
+                .filter(WorkoutSet::reps.is_null())
+                .delete()
+                .await?;
+            add_rows(workout.id, done, &mut position).await?;
+        }
+        if let Some(note) = &note {
+            let note = match &workout.note {
+                Some(earlier) => format!("{earlier}; {note}"),
+                None => note.clone(),
+            };
+            laravel::model::update!(workout { note: Some(note) }).await?;
+        }
+        let activity =
+            Activity::record_change(member.id, message_id, Action::Changed, before, workout.id, summary).await?;
+
+        Ok((workout.clone(), activity))
+    })
+    .await
+}
+
+/// The Exercise's sets, or one row with no reps that keeps it on the Workout until the Member gives them.
+async fn add_rows(workout_id: i64, done: &Done, position: &mut i64) -> laravel::Result<()> {
+    let rows: Vec<(Option<f64>, Option<i64>)> = match done.sets.as_slice() {
+        [] => vec![(None, None)],
+        sets => sets.iter().map(|set| (set.weight_kg, Some(set.reps))).collect(),
+    };
+    for (weight_kg, reps) in rows {
+        *position += 1;
+        create!(WorkoutSet {
+            workout_id,
+            exercise_id: done.exercise.id,
+            position: *position,
+            weight_kg,
+            reps,
+        })
+        .await?;
     }
 
-    Ok(Reply::new(text).card(Card::Workout(card)))
+    Ok(())
+}
+
+/// Every Exercise on the Workout as it is now, grouped in the order done. An Exercise waiting for sets has none.
+async fn card_exercises(workout: &Workout, done: &[Done]) -> laravel::Result<Vec<WorkoutCardExercise>> {
+    let rows = WorkoutSet::query()
+        .filter(WorkoutSet::workout_id.eq(workout.id))
+        .order_by(WorkoutSet::position.asc())
+        .order_by(WorkoutSet::id.asc())
+        .get()
+        .await?;
+
+    let mut exercises: Vec<WorkoutCardExercise> = Vec::new();
+    for row in rows {
+        let set = row.reps.map(|reps| WorkoutCardSet {
+            weight_kg: row.weight_kg,
+            reps,
+        });
+        if let Some(exercise) = exercises
+            .iter_mut()
+            .find(|exercise| exercise.exercise_id == row.exercise_id)
+        {
+            exercise.sets.extend(set);
+            continue;
+        }
+        let logged = done.iter().find(|done| done.exercise.id == row.exercise_id);
+        let name = match logged {
+            Some(done) => done.exercise.name.clone(),
+            None => Exercise::find(row.exercise_id)
+                .await?
+                .map(|exercise| exercise.name)
+                .unwrap_or_default(),
+        };
+        exercises.push(WorkoutCardExercise {
+            exercise_id: row.exercise_id,
+            name,
+            new: logged.is_some_and(|done| done.new),
+            sets: set.into_iter().collect(),
+        });
+    }
+
+    Ok(exercises)
 }
 
 /// Matches the Planned Day's exercises to this Workout and to earlier Workouts on the same Day and Planned Day,
@@ -497,7 +782,7 @@ async fn progress(
     member: &User,
     planned_day: &DayOutline,
     workout: &Workout,
-    logged: &[(Exercise, bool, Vec<Set>)],
+    logged: &[WorkoutCardExercise],
 ) -> laravel::Result<PlannedProgress> {
     let today = day::of(workout.performed_at, &member.time_zone)?;
     let mut earlier_ids = Vec::new();
@@ -513,7 +798,7 @@ async fn progress(
             earlier_ids.push(earlier.id);
         }
     }
-    let mut done_ids: Vec<i64> = logged.iter().map(|(exercise, _, _)| exercise.id).collect();
+    let mut done_ids: Vec<i64> = logged.iter().map(|exercise| exercise.exercise_id).collect();
     if !earlier_ids.is_empty() {
         let sets = WorkoutSet::query()
             .filter(WorkoutSet::workout_id.is_in(earlier_ids))
@@ -528,7 +813,7 @@ async fn progress(
         let done = exercise.is_some_and(|exercise| done_ids.contains(&exercise.id))
             || logged
                 .iter()
-                .any(|(logged, _, _)| logged.name.eq_ignore_ascii_case(target.name.trim()));
+                .any(|logged| logged.name.eq_ignore_ascii_case(target.name.trim()));
         if !done {
             remaining.push(target.clone());
         }
@@ -542,34 +827,96 @@ async fn progress(
     })
 }
 
-fn text(card: &WorkoutCard) -> String {
+/// The main model's reply when it wrote one, else plain text in the Member's language; then how the Workout
+/// stands against the Planned Day.
+fn text(card: &WorkoutCard, said: Said, today: laravel::time::civil::Date) -> String {
+    let vietnamese = said.vietnamese;
+    let mut text = match said.reply {
+        Some(reply) => reply,
+        None => plain_text(card, vietnamese, today),
+    };
+
+    if let Some(planned) = &card.planned {
+        text.push_str(&if vietnamese {
+            format!(
+                " Xong {}/{} bài của buổi {}.",
+                planned.done, planned.total, planned.day_name
+            )
+        } else {
+            format!(
+                " That's {} of {} planned for {}.",
+                planned.done, planned.total, planned.day_name
+            )
+        });
+    }
+
+    text
+}
+
+fn plain_text(card: &WorkoutCard, vietnamese: bool, today: laravel::time::civil::Date) -> String {
     let done: Vec<String> = card
         .exercises
         .iter()
-        .map(|exercise| format!("{} of {}", plural(exercise.sets.len(), "set"), exercise.name))
+        .filter(|exercise| !exercise.sets.is_empty())
+        .map(|exercise| {
+            if vietnamese {
+                format!("{} hiệp {}", exercise.sets.len(), exercise.name)
+            } else {
+                format!("{} of {}", plural(exercise.sets.len(), "set"), exercise.name)
+            }
+        })
         .collect();
-    let mut text = format!("Logged {}.", sentence(&done));
-
+    let waiting: Vec<String> = card
+        .exercises
+        .iter()
+        .filter(|exercise| exercise.sets.is_empty())
+        .map(|exercise| exercise.name.clone())
+        .collect();
     let new: Vec<String> = card
         .exercises
         .iter()
         .filter(|exercise| exercise.new)
         .map(|exercise| exercise.name.clone())
         .collect();
-    match new.len() {
-        0 => {}
-        1 => text.push_str(&format!(" {} is a new Exercise.", new[0])),
-        _ => text.push_str(&format!(" {} are new Exercises.", sentence(&new))),
+
+    let mut text = String::new();
+    if !done.is_empty() {
+        text.push_str(&if vietnamese {
+            format!("Ngon lành! Đã ghi {}.", sentence(&done, "và"))
+        } else {
+            format!("Nice work! Logged {}.", sentence(&done, "and"))
+        });
+    }
+    match (new.len(), vietnamese) {
+        (0, _) => {}
+        (1, false) => text.push_str(&format!(" {} is a new Exercise.", new[0])),
+        (_, false) => text.push_str(&format!(" {} are new Exercises.", sentence(&new, "and"))),
+        (_, true) => text.push_str(&format!(" Bài mới: {}.", sentence(&new, "và"))),
+    }
+    if !waiting.is_empty() {
+        text.push_str(&if vietnamese {
+            format!(
+                " {} mấy kg, mấy rep, mấy hiệp? Gõ kiểu \"{} 60x10x3\" là được.",
+                sentence(&waiting, "và"),
+                waiting[0]
+            )
+        } else {
+            format!(
+                " How did {} go? Send the sets like \"{} 60x10x3\".",
+                sentence(&waiting, "and"),
+                waiting[0]
+            )
+        });
+    }
+    if card.day != today {
+        text.push_str(&if vietnamese {
+            format!(" Tính cho ngày {}.", card.day.strftime("%-d/%-m"))
+        } else {
+            format!(" It counts for {}.", day::label(card.day, today))
+        });
     }
 
-    if let Some(planned) = &card.planned {
-        text.push_str(&format!(
-            " That's {} of {} planned for {}.",
-            planned.done, planned.total, planned.day_name
-        ));
-    }
-
-    text
+    text.trim().to_owned()
 }
 
 fn plural(count: usize, noun: &str) -> String {
@@ -580,12 +927,12 @@ fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-/// "a", "a and b", "a, b and c".
-fn sentence(items: &[String]) -> String {
+/// "a", "a and b", "a, b and c", with "và" for Vietnamese.
+fn sentence(items: &[String], and: &str) -> String {
     match items {
         [] => String::new(),
         [only] => only.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{} {and} {last}", rest.join(", ")),
     }
 }
 

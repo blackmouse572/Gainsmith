@@ -186,7 +186,7 @@ pub struct SetSnapshot {
     pub exercise_id: i64,
     pub position: i64,
     pub weight_kg: Option<f64>,
-    pub reps: i64,
+    pub reps: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

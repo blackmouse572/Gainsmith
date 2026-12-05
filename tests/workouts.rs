@@ -3,7 +3,8 @@ mod support;
 use std::sync::Arc;
 
 use app::ai::{AiClient, FakeAi, FakeCall, Generated, ToolCall};
-use app::models::{Activity, Card, Exercise, Message, User, Workout, WorkoutCard, WorkoutSet};
+use app::models::{Action, Activity, Card, Exercise, Language, Message, User, Workout, WorkoutCard, WorkoutSet};
+use laravel::model::update;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -63,10 +64,44 @@ async fn sets_of(member: &User) -> laravel::Result<Vec<(String, String)>> {
     for set in sets {
         let exercise = Exercise::find_or_fail(set.exercise_id).await?;
         let weight = set.weight_kg.map(|kg| kg.to_string()).unwrap_or_default();
-        named.push((exercise.name, format!("{weight}×{}", set.reps)));
+        let reps = set.reps.map(|reps| reps.to_string()).unwrap_or_else(|| "?".into());
+        named.push((exercise.name, format!("{weight}×{reps}")));
     }
 
     Ok(named)
+}
+
+/// The main model's log_workout call: each exercise as (standard name, the Member's words, [(kg, reps)]).
+type Sets<'a> = &'a [(Option<f64>, i64)];
+
+fn reads(exercises: &[(&str, &str, Sets)], note: Option<&str>, reply: Option<&str>) -> Generated {
+    let exercises: Vec<_> = exercises
+        .iter()
+        .map(|(name, written, sets)| {
+            json!({
+                "name": name,
+                "written": written,
+                "sets": sets.iter().map(|(kg, reps)| json!({ "weight_kg": kg, "reps": reps })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+
+    Generated {
+        tool_calls: vec![ToolCall {
+            id: "call_1".into(),
+            name: "log_workout".into(),
+            arguments: json!({ "exercises": exercises, "note": note, "reply": reply }),
+        }],
+        ..Generated::default()
+    }
+}
+
+/// A Member who has set Vietnamese as their language.
+async fn vietnamese_member() -> laravel::Result<User> {
+    let mut member = onboarded_member().await?;
+    update!(member { language: Language::Vi }).await?;
+
+    Ok(member)
 }
 
 fn decisions(ai: &FakeAi) -> usize {
@@ -78,7 +113,14 @@ fn decisions(ai: &FakeAi) -> usize {
 
 #[laravel::test]
 async fn sets_and_the_note_are_saved_and_shown_on_the_card(app: Application) -> laravel::Result<()> {
-    fake_ai(&app, FakeAi::new().decides("workout", 0.93));
+    fake_ai(
+        &app,
+        FakeAi::new().decides("workout", 0.93).replies(reads(
+            &[("Squat", "squat", &[(Some(60.0), 8), (Some(60.0), 8), (Some(60.0), 7)])],
+            Some("knee felt tight"),
+            None,
+        )),
+    );
     let member = onboarded_member().await?;
 
     send(&app, &member, "squat 60 for 8, 8, 7, knee felt tight").await;
@@ -95,7 +137,10 @@ async fn sets_and_the_note_are_saved_and_shown_on_the_card(app: Application) -> 
     assert_eq!(workout.note.as_deref(), Some("knee felt tight"));
 
     let reply = reply_to("squat 60 for 8, 8, 7, knee felt tight").await?;
-    assert_eq!(reply.text, "Logged 3 sets of Squat. Squat is a new Exercise.");
+    assert_eq!(
+        reply.text,
+        "Nice work! Logged 3 sets of Squat. Squat is a new Exercise."
+    );
     let card = workout_card("squat 60 for 8, 8, 7, knee felt tight").await?;
     assert_eq!(card.workout_id, workout.id);
     assert_eq!(card.note.as_deref(), Some("knee felt tight"));
@@ -130,9 +175,10 @@ async fn bench_bb_bench_and_day_nguc_resolve_to_one_exercise(app: Application) -
         FakeAi::new()
             .decides("workout", 0.9)
             .decides("nothing", 0.9)
-            .decides(&same, 0.88)
+            .replies(reads(&[("Bench", "BB bench", &[(Some(82.5), 5)])], None, None))
             .decides("workout", 0.9)
             .decides("nothing", 0.9)
+            .replies(reads(&[("Bench Press", "đẩy ngực", &[(Some(80.0), 8)])], None, None))
             .decides(&same, 0.91),
     );
 
@@ -140,15 +186,20 @@ async fn bench_bb_bench_and_day_nguc_resolve_to_one_exercise(app: Application) -
     assert_eq!(decisions(&ai), 0, "a known Exercise in set notation needs no model");
 
     send(&app, &member, "BB bench 82.5x5").await;
+    assert_eq!(
+        decisions(&ai),
+        2,
+        "the main model used the Member's own name, so it matched plainly"
+    );
     send(&app, &member, "đẩy ngực 80x8").await;
-    assert_eq!(decisions(&ai), 6, "intent, Memory and Exercise for each");
+    assert_eq!(decisions(&ai), 5, "intent, Memory and Exercise");
 
     send(&app, &member, "Đẩy Ngực 85x3, bb bench 85x2").await;
-    assert_eq!(decisions(&ai), 6, "both names are aliases now");
+    assert_eq!(decisions(&ai), 5, "both names are aliases now");
 
     assert_eq!(exercise_names(&member).await?, ["Bench"]);
     assert_eq!(sets_of(&member).await?.len(), 7);
-    assert_eq!(bench.aliases().await?, ["bench", "bb bench", "đẩy ngực"]);
+    assert_eq!(bench.aliases().await?, ["bench", "bb bench", "bench press", "đẩy ngực"]);
     assert!(!workout_card("BB bench 82.5x5").await?.exercises[0].new);
 
     Ok(())
@@ -163,9 +214,11 @@ async fn a_new_exercise_is_created_when_nothing_matches(app: Application) -> lar
         FakeAi::new()
             .decides("workout", 0.9)
             .decides("nothing", 0.9)
+            .replies(reads(&[("Squat", "squat", &[(Some(100.0), 5); 5])], None, None))
             .decides("new", 0.95)
             .decides("workout", 0.9)
             .decides("nothing", 0.9)
+            .replies(reads(&[("Romanian Deadlift", "RDL", &[(Some(90.0), 8)])], None, None))
             .decides("exercise_1", 0.4)
             .refuses(),
     );
@@ -173,7 +226,14 @@ async fn a_new_exercise_is_created_when_nothing_matches(app: Application) -> lar
     send(&app, &member, "squat 100x5x5").await;
     send(&app, &member, "RDL 90x8").await;
 
-    assert_eq!(exercise_names(&member).await?, ["Bench press", "RDL", "Squat"]);
+    assert_eq!(
+        exercise_names(&member).await?,
+        ["Bench press", "Romanian Deadlift", "Squat"]
+    );
+    assert!(
+        Exercise::find_by_name(member.id, "rdl").await?.is_some(),
+        "the Member's words are an alias"
+    );
     assert!(
         workout_card("RDL 90x8").await?.exercises[0].new,
         "unsure models make a new Exercise"
@@ -241,8 +301,9 @@ async fn unreadable_sets_get_an_example_instead_of_a_guess(app: Application) -> 
 
 #[laravel::test]
 async fn undo_removes_the_workout_and_its_sets(app: Application) -> laravel::Result<()> {
-    fake_ai(&app, FakeAi::new().decides("workout", 0.9));
     let member = onboarded_member().await?;
+    Exercise::create_named(member.id, "bench").await?;
+    fake_ai(&app, FakeAi::new());
     send(&app, &member, "bench 80x8x3").await;
     let card = workout_card("bench 80x8x3").await?;
 
@@ -273,6 +334,7 @@ async fn merging_two_exercises_moves_every_set_to_the_survivor(app: Application)
         FakeAi::new()
             .decides("workout", 0.9)
             .decides("nothing", 0.9)
+            .replies(reads(&[("BB bench", "BB bench", &[(Some(80.0), 6); 3])], None, None))
             .decides("new", 0.9),
     );
     send(&app, &member, "bench press 80x8x2").await;
@@ -373,6 +435,147 @@ async fn another_members_exercises_are_not_found(app: Application) -> laravel::R
         .await
         .assert_inertia()
         .has_count("exercises", 2);
+
+    Ok(())
+}
+
+const JADENS_LIST: &str = "À hôm nay tập\n1. Đẩy ngực\n2. máy mà cái chân xoạc sang 2 bên";
+
+#[laravel::test]
+async fn exercises_named_without_sets_are_logged_and_asked_about(app: Application) -> laravel::Result<()> {
+    let ai = fake_ai(
+        &app,
+        FakeAi::new().decides("workout", 0.9).decides("nothing", 0.9).replies(reads(
+            &[
+                ("Bench Press", "Đẩy ngực", &[]),
+                ("Hip Abduction Machine", "máy mà cái chân xoạc sang 2 bên", &[]),
+            ],
+            None,
+            Some("Ghi rồi nha: Bench Press với Hip Abduction 💪 Mỗi bài mấy kg, mấy rep, mấy hiệp? Gõ kiểu \"đẩy ngực 50x8x3\" là được."),
+        )).decides("new", 0.95),
+    );
+    let member = onboarded_member().await?;
+
+    send(&app, &member, JADENS_LIST).await;
+
+    assert_eq!(exercise_names(&member).await?, ["Bench Press", "Hip Abduction Machine"]);
+    assert_eq!(
+        sets_of(&member).await?,
+        [
+            ("Bench Press".to_string(), "×?".to_string()),
+            ("Hip Abduction Machine".into(), "×?".into()),
+        ]
+    );
+    let reply = reply_to(JADENS_LIST).await?;
+    assert!(reply.text.starts_with("Ghi rồi nha"), "{}", reply.text);
+    let card = workout_card(JADENS_LIST).await?;
+    assert!(
+        card.exercises
+            .iter()
+            .all(|exercise| exercise.sets.is_empty() && exercise.new)
+    );
+    let bench = Exercise::find_by_name(member.id, "đẩy ngực")
+        .await?
+        .expect("the Member's words match");
+    assert_eq!(bench.name, "Bench Press");
+
+    let system = ai.generations().pop().expect("the main model read the list").system;
+    assert!(system.contains("standard gym name"), "{system}");
+    assert!(system.contains("never invent any"), "{system}");
+
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("messages.1.cards.0.exercises.0.name", "Bench Press")
+        .equals("messages.1.cards.0.exercises.0.sets", json!([]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_sets_sent_next_fill_in_the_same_workout(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.9)
+            .decides("nothing", 0.9)
+            .replies(reads(
+                &[
+                    ("Bench Press", "Đẩy ngực", &[]),
+                    ("Hip Abduction Machine", "máy mà cái chân xoạc sang 2 bên", &[]),
+                ],
+                None,
+                Some("Ghi rồi nha!"),
+            ))
+            .decides("new", 0.95),
+    );
+    let member = vietnamese_member().await?;
+    send(&app, &member, JADENS_LIST).await;
+
+    send(&app, &member, "đẩy ngực 50x8x3").await;
+
+    assert_eq!(Workout::query().count().await?, 1, "no second Workout");
+    assert_eq!(
+        sets_of(&member).await?,
+        [
+            ("Hip Abduction Machine".to_string(), "×?".to_string()),
+            ("Bench Press".into(), "50×8".into()),
+            ("Bench Press".into(), "50×8".into()),
+            ("Bench Press".into(), "50×8".into()),
+        ]
+    );
+    let reply = reply_to("đẩy ngực 50x8x3").await?;
+    assert_eq!(
+        reply.text,
+        "Ngon lành! Đã ghi 3 hiệp Bench Press. Hip Abduction Machine mấy kg, mấy rep, mấy hiệp? Gõ kiểu \
+         \"Hip Abduction Machine 60x10x3\" là được."
+    );
+    let card = workout_card("đẩy ngực 50x8x3").await?;
+    assert_eq!(card.workout_id, workout_card(JADENS_LIST).await?.workout_id);
+    let change = Activity::find_or_fail(card.activity_id).await?;
+    assert_eq!(change.action, Action::Changed);
+
+    app.post(format!("/activity/{}/undo", change.id))
+        .acting_as(&member)
+        .from("/")
+        .await
+        .assert_redirect_to("/");
+    assert_eq!(
+        sets_of(&member).await?.len(),
+        2,
+        "Undo puts the Workout back to waiting for sets"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn nothing_readable_gets_a_friendly_nudge_in_the_members_language(app: Application) -> laravel::Result<()> {
+    fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("workout", 0.9)
+            .decides("nothing", 0.9)
+            .replies(Generated::default())
+            .decides("workout", 0.9)
+            .decides("nothing", 0.9)
+            .replies(Generated {
+                text: "Hôm nay tập ngực hay lưng thế bro?".into(),
+                ..Generated::default()
+            }),
+    );
+    let member = vietnamese_member().await?;
+
+    send(&app, &member, "nay tập mệt quá").await;
+    send(&app, &member, "tập xong rồi").await;
+
+    assert!(reply_to("nay tập mệt quá").await?.text.contains("đẩy ngực 60x10x3"));
+    assert_eq!(
+        reply_to("tập xong rồi").await?.text,
+        "Hôm nay tập ngực hay lưng thế bro?"
+    );
+    assert_eq!(Workout::query().count().await?, 0);
 
     Ok(())
 }
