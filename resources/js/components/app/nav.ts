@@ -5,6 +5,7 @@ import {
     Comment,
     CommentFill,
     Gear,
+    ListUl,
     Person,
     PersonFill,
 } from '@gravity-ui/icons';
@@ -13,7 +14,7 @@ import type { ComponentType, SVGProps } from 'react';
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export interface Destination {
-    key: 'thread' | 'progress' | 'context' | 'activity' | 'settings';
+    key: 'thread' | 'progress' | 'exercises' | 'context' | 'activity' | 'settings';
     label: string;
     href: string;
     icon: Icon;
@@ -23,6 +24,7 @@ export interface Destination {
 export const destinations: Destination[] = [
     { key: 'thread', label: 'Thread', href: '/', icon: Comment, activeIcon: CommentFill },
     { key: 'progress', label: 'Progress', href: '/progress', icon: ChartLine, activeIcon: ChartLine },
+    { key: 'exercises', label: 'Exercises', href: '/exercises', icon: ListUl, activeIcon: ListUl },
     { key: 'context', label: 'Context', href: '/context', icon: Person, activeIcon: PersonFill },
     {
         key: 'activity',

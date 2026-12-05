@@ -1,4 +1,5 @@
 import { Check } from '@gravity-ui/icons';
+import { Link } from '@inertiajs/react';
 
 import { cn } from '@/lib/utils';
 
@@ -6,18 +7,21 @@ export type SetRowStatus = 'done' | 'planned' | 'pr' | 'missed';
 
 /**
  * One Exercise inside a Workout or Plan Card: a status mark, the name and its sets in mono set notation.
- * Rows stack into one block inside a SetRows group, where neighbours share a hairline.
+ * Rows stack into one block inside a SetRows group, where neighbours share a hairline. With `href` the name
+ * links to where the Exercise can be renamed or merged.
  */
 export function SetRow({
     exercise,
     sets,
     status = 'done',
     badge,
+    href,
 }: {
     exercise: string;
     sets: string;
     status?: SetRowStatus;
     badge?: string;
+    href?: string;
 }) {
     const muted = status === 'planned' || status === 'missed';
 
@@ -48,7 +52,13 @@ export function SetRow({
                     status === 'missed' && 'line-through',
                 )}
             >
-                {exercise}
+                {href ? (
+                    <Link href={href} className="underline-offset-2 hover:underline" title="Rename or merge">
+                        {exercise}
+                    </Link>
+                ) : (
+                    exercise
+                )}
             </span>
             {status === 'pr' && (
                 <span className="flex-none rounded-full bg-plate px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-plate-foreground">

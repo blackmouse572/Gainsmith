@@ -477,8 +477,40 @@ async fn a_workout_card_shows_planned_against_done(app: Application) -> laravel:
         FakeAi::new()
             .decides("workout", 0.93)
             .decides("nothing", 0.9)
+            .replies(Generated {
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    name: "log_workout".into(),
+                    arguments: json!({
+                        "exercises": [{ "name": "Squat", "written": "squat", "sets": [
+                            { "weight_kg": 60, "reps": 8 },
+                            { "weight_kg": 60, "reps": 8 },
+                            { "weight_kg": 60, "reps": 7 }
+                        ] }],
+                        "note": null,
+                        "reply": "Squats done, legs shaking yet? 😄"
+                    }),
+                }],
+                ..Generated::default()
+            })
             .decides("workout", 0.93)
             .decides("nothing", 0.9)
+            .replies(Generated {
+                tool_calls: vec![ToolCall {
+                    id: "call_2".into(),
+                    name: "log_workout".into(),
+                    arguments: json!({
+                        "exercises": [{ "name": "Leg Press", "written": "leg press", "sets": [
+                            { "weight_kg": 100, "reps": 12 },
+                            { "weight_kg": 100, "reps": 12 },
+                            { "weight_kg": 100, "reps": 12 }
+                        ] }],
+                        "note": null,
+                        "reply": null
+                    }),
+                }],
+                ..Generated::default()
+            })
             .decides("new", 0.95),
     );
     let member = onboarded_member().await?;
@@ -513,7 +545,7 @@ async fn a_workout_card_shows_planned_against_done(app: Application) -> laravel:
     let reply = send(&app, &member, "squat 60 for 8, 8, 7").await?;
 
     assert!(
-        reply.text.ends_with("That's 1 of 2 planned for Legs."),
+        reply.text == "Squats done, legs shaking yet? 😄 That's 1 of 2 planned for Legs.",
         "{}",
         reply.text
     );

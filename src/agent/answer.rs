@@ -198,7 +198,7 @@ Member asks for something current."
     };
 
     Ok(format!(
-        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
+        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. {PERSONALITY} \
 Today is {weekday} {today}; a Day runs from 4 AM to 4 AM. \
 When the Member asks about their own history, use the data tools to look up every number you give about them, \
 and never estimate, guess or invent one. When a tool finds nothing, say plainly that there isn't enough logged to \
@@ -211,5 +211,6 @@ numbers. Keep a simple question to one to three short sentences. For advice or r
 answer first, then bullet points, **bold** for the key numbers, and a small table only when comparing options. \
 Never write more than about 200 words.",
         weekday = today.strftime("%A"),
+        PERSONALITY = super::PERSONALITY,
     ))
 }

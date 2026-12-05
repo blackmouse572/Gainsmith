@@ -33,6 +33,7 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
                             exercise={exercise.name}
                             sets={setNotation(exercise.sets)}
                             badge={exercise.new ? 'New' : undefined}
+                            href={`/exercises?edit=${exercise.exercise_id}`}
                         />
                     ))}
                     {card.planned?.remaining.map((exercise, index) => (
@@ -58,8 +59,12 @@ export function WorkoutCard({ card }: { card: WorkoutCardData }) {
     );
 }
 
-/** "80×8 · 80×8 · 80×7"; a bodyweight set is "×10". */
+/** "80×8 · 80×8 · 80×7"; a bodyweight set is "×10". An Exercise named without its sets shows "sets?". */
 export function setNotation(sets: WorkoutSetData[]) {
+    if (sets.length === 0) {
+        return 'sets?';
+    }
+
     return sets.map((set) => `${set.weight_kg === null ? '' : formatKg(set.weight_kg)}×${set.reps}`).join(' · ');
 }
 

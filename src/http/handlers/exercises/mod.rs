@@ -47,7 +47,7 @@ pub async fn index(member: Authenticated<User>) -> laravel::Result<Page> {
             id: exercise.id,
             aliases: exercise.aliases().await?,
             name: exercise.name,
-            sets: done.len(),
+            sets: done.iter().filter(|set| set.reps.is_some()).count(),
             last_day: last
                 .map(|at| day::of(*at, &member.time_zone))
                 .transpose()?
