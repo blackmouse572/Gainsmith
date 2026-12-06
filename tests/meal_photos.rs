@@ -6,6 +6,7 @@ use app::ai::{AiClient, FakeAi, FakeCall, Generated, ToolCall, Usage};
 use app::models::{
     Activity, AiUsage, Card, FoodItem, Meal, Message, PlanSource, Purpose, Subject, TrainingPlan, User, WeighIn,
 };
+use app::photos;
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -429,4 +430,66 @@ async fn context_shows_the_photos_the_member_sent(app: Application) -> laravel::
         .equals("context.photos.0.caption", "dinner");
 
     Ok(())
+}
+
+fn encoded(width: u32, height: u32, format: image::ImageFormat) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(width, height)
+        .write_to(&mut bytes, format)
+        .expect("an encoded photo");
+    bytes.into_inner()
+}
+
+async fn size_sent(path: &str) -> laravel::Result<(String, (u32, u32))> {
+    use base64::Engine;
+
+    let sent = photos::image(path).await?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&sent.base64)
+        .expect("base64");
+    let photo = image::load_from_memory(&bytes).expect("a photo the models can read");
+
+    Ok((sent.media_type, (photo.width(), photo.height())))
+}
+
+#[laravel::test]
+async fn phone_photos_are_scaled_to_a_size_every_provider_reads(_app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    storage::put("photos/1/noodles.jpg", encoded(1600, 1200, image::ImageFormat::Jpeg)).await?;
+    storage::put("photos/1/sheet.png", encoded(3024, 4032, image::ImageFormat::Png)).await?;
+
+    assert_eq!(
+        size_sent("photos/1/noodles.jpg").await?,
+        ("image/jpeg".into(), (1568, 1176))
+    );
+    assert_eq!(
+        size_sent("photos/1/sheet.png").await?,
+        ("image/jpeg".into(), (1176, 1568))
+    );
+    let stored = image::load_from_memory(&storage::get("photos/1/noodles.jpg").await?).expect("the original");
+    assert_eq!((stored.width(), stored.height()), (1600, 1200));
+    disk.assert_exists("photos/1/sheet.png").await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tiny_photos_grow_to_the_smallest_size_jev_reads(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    storage::put("photos/1/thumb.png", encoded(320, 240, image::ImageFormat::Png)).await?;
+
+    let (media_type, (width, height)) = size_sent("photos/1/thumb.png").await?;
+
+    assert_eq!(media_type, "image/jpeg");
+    assert!(width.min(height) >= 256 && width.max(height) <= 1568);
+    assert!(width * height >= 78_400);
+
+    Ok(())
+}
+
+#[test]
+fn photos_that_already_fit_keep_their_size() {
+    assert_eq!(photos::fitted_size(1200, 900), (1200, 900));
+    assert_eq!(photos::fitted_size(1568, 1568), (1568, 1568));
+    assert_eq!(photos::fitted_size(4000, 3000), (1568, 1176));
 }

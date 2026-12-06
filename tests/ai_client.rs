@@ -189,6 +189,36 @@ async fn jev_decides_with_probabilities(_app: Application) -> laravel::Result<()
 }
 
 #[laravel::test]
+async fn a_photo_jev_cannot_read_gets_a_plain_message(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "openrouter.ai/api/alpha/decisions",
+        client::response().status(400).json(json!({
+            "detail": { "error_type": "api_usage_error", "message": "Invalid image dimensions." }
+        })),
+    );
+    let decision = Decision::new("What is this photo about?")
+        .option("meal", "Something they ate")
+        .image(Image {
+            media_type: "image/jpeg".into(),
+            base64: "AAAA".into(),
+        });
+
+    let error = ProviderClient
+        .decide(&open_router(), JEV, &decision)
+        .await
+        .expect_err("a photo Jev refused");
+
+    assert!(matches!(&error, AiError::Photo { message, .. } if message == "Invalid image dimensions."));
+    assert_eq!(
+        error.to_string(),
+        "OpenRouter couldn't read this photo. Try another photo, or tell me in a few words."
+    );
+    assert!(!error.needs_new_key());
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_refusal_is_no_answer(_app: Application) -> laravel::Result<()> {
     let _http = client::fake().with(
         "openrouter.ai/api/alpha/decisions",

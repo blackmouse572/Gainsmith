@@ -273,6 +273,8 @@ pub enum AiError {
         status: u16,
         message: String,
     },
+    #[error("{} couldn't read this photo. Try another photo, or tell me in a few words.", provider.name())]
+    Photo { provider: Provider, message: String },
     #[error("Couldn't reach {}. Check your connection and try again.", provider.name())]
     Unreachable { provider: Provider },
     #[error("{} sent a reply Gainsmith couldn't read.", provider.name())]
