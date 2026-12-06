@@ -10,10 +10,10 @@ use crate::models::{
     Activity, AiConnection, AiUsage, Author, Card, FollowUpCard, FoodItem, FoodItemView, Meal, MealCard, Message,
     Purpose, Slot, Subject, TodayCard, User,
 };
-use crate::today::{Today, thousands};
+use crate::today::{Pace, Today, thousands};
 use crate::{day, photos};
 
-const LOG_MEAL: &str = "log_meal";
+pub(super) const LOG_MEAL: &str = "log_meal";
 
 /// The longest follow-up question kept, and how many quick answers it may offer.
 const LONGEST_QUESTION: usize = 160;
@@ -193,7 +193,7 @@ async fn save_items(meal_id: i64, draft_items: &[DraftItem]) -> laravel::Result<
     Ok(items)
 }
 
-async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Result<Reply> {
+pub(super) async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Result<Reply> {
     let when = day::When::days_back(draft.days_ago)
         .at_clock(draft.time.as_deref().and_then(day::clock_in))
         .picked(subject.logged_at);
@@ -246,12 +246,16 @@ async fn record(member: &User, subject: &Message, draft: Draft) -> laravel::Resu
             thousands(calories)
         )
     } else if !backdated {
-        format!(
+        let logged = format!(
             "Logged {} kcal. {} so far today, {}",
             thousands(calories),
             thousands(today.kcal.eaten),
             lowercase_first(&today.summary())
-        )
+        );
+        match nudge(&today, now, &member.time_zone)? {
+            Some(nudge) => format!("{logged} {nudge}"),
+            None => logged,
+        }
     } else {
         format!(
             "Logged {} kcal for {}. That Day comes to {} kcal and {} g protein.",
@@ -529,6 +533,26 @@ fn summary(slot: Slot, items: &[FoodItem]) -> String {
     format!("{slot}: {}", names.join(", "))
 }
 
+/// One next step when the Member has fallen behind pace for the time of day; nothing when they're on track.
+fn nudge(today: &Today, now: Timestamp, time_zone: &str) -> laravel::Result<Option<String>> {
+    let pace = today.pace_at(now, time_zone)?;
+    if !pace.is_behind() {
+        return Ok(None);
+    }
+
+    Ok(Some(if pace.protein_behind >= Pace::PROTEIN_SLACK {
+        format!(
+            "You're about {} g protein behind pace, so make the next one protein-heavy. Ask me for ideas if you want.",
+            pace.protein_behind
+        )
+    } else {
+        format!(
+            "You're about {} kcal behind pace; a snack now keeps the evening easy. Ask me for ideas if you want.",
+            thousands(pace.kcal_behind)
+        )
+    }))
+}
+
 fn lowercase_first(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -537,7 +561,7 @@ fn lowercase_first(text: &str) -> String {
     }
 }
 
-fn log_meal_tool() -> Tool {
+pub(super) fn log_meal_tool() -> Tool {
     Tool {
         name: LOG_MEAL.into(),
         description: "Log what the Member ate as one Meal of Food Items.".into(),

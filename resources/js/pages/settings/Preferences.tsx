@@ -20,6 +20,7 @@ type Preferences = {
     remembers: boolean;
     edits_plan_from_chat: boolean;
     uses_instructions: boolean;
+    converses: boolean;
     about_me: string;
     coach_style: string;
 };
@@ -70,6 +71,12 @@ const switches: { key: keyof Preferences; title: string; description: string }[]
         key: 'edits_plan_from_chat',
         title: 'Update the Training Plan from chat',
         description: 'Lets "swap squats for leg press" change the plan, after you confirm',
+    },
+    {
+        key: 'converses',
+        title: 'Talk with the coach (beta)',
+        description:
+            'Small talk and questions go to a coach that can look things up and log Meals and Weigh-ins as you chat',
     },
 ];
 

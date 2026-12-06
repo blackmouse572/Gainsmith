@@ -62,6 +62,8 @@ async fn meal_of(member: &User) -> laravel::Result<Option<Meal>> {
 async fn a_described_meal_is_saved_at_once_with_its_food_items(app: Application) -> laravel::Result<()> {
     let ai = fake_ai(&app, FakeAi::new().decides("meal", 0.93).replies(reads_lunch()));
     let member = onboarded_member().await?;
+    // 07:00 in Ho Chi Minh City, before anyone can be behind pace.
+    app.travel_to("2026-12-02T00:00:00Z".parse::<Timestamp>()?);
 
     send(&app, &member, LUNCH).await;
 
@@ -191,6 +193,24 @@ async fn the_today_card_totals_only_the_current_day(app: Application) -> laravel
         .equals("today.kcal.eaten", 0)
         .equals("messages.1.cards.1.kcal.eaten", 760)
         .equals("messages.3.cards.0.kcal.eaten", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_meal_logged_behind_pace_nudges_the_next_step(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new().decides("meal", 0.93).replies(reads_lunch()));
+    let member = onboarded_member().await?;
+    // 19:00 in Ho Chi Minh City: most of the 110 g protein should be in by now.
+    app.travel_to("2026-12-02T12:00:00Z".parse::<Timestamp>()?);
+
+    send(&app, &member, LUNCH).await;
+
+    assert_eq!(
+        reply_to(LUNCH).await?.text,
+        "Logged 760 kcal. 760 so far today, 2,040 kcal and 76 g protein to go. You're about 60 g protein behind \
+         pace, so make the next one protein-heavy. Ask me for ideas if you want."
+    );
 
     Ok(())
 }

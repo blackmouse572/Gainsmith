@@ -10,6 +10,7 @@ use app::photos;
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 use support::onboarded_member;
@@ -117,6 +118,8 @@ async fn a_plate_photo_becomes_a_meal_with_its_photo_on_the_card(app: Applicatio
             .spends(Usage::tokens(1_500, 200)),
     );
     let member = onboarded_member().await?;
+    // 07:00 in Ho Chi Minh City, before anyone can be behind pace.
+    app.travel_to("2026-12-02T00:00:00Z".parse::<Timestamp>()?);
 
     send_photo(&app, &member, "").await;
 

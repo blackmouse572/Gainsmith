@@ -256,6 +256,106 @@ async fn small_talk_streams_the_main_models_reply(app: Application) -> laravel::
 }
 
 #[laravel::test]
+async fn small_talk_knows_where_the_member_stands(app: Application) -> laravel::Result<()> {
+    let ai = fake_ai(&app, FakeAi::new().decides("small_talk", 0.95));
+    let member = onboarded_member().await?;
+
+    send(&app, &member, &text("so tired today bro")).await;
+
+    let system = ai.generations().pop().expect("a generation").system;
+    assert!(
+        system.contains("0 of 2,800 kcal and 0 of 110 g protein eaten"),
+        "{system}"
+    );
+    assert!(system.contains("Last Weigh-in: 58.5 kg"), "{system}");
+    assert!(system.contains("This reply logs nothing"), "{system}");
+    assert!(system.contains("where the Member is. A Day runs from 4 AM"), "{system}");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_question_reads_the_conversation_before_it(app: Application) -> laravel::Result<()> {
+    let greeting = Generated {
+        text: "Morning! Ready for breakfast?".into(),
+        ..Generated::default()
+    };
+    let ai = fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("small_talk", 0.95)
+            .replies(greeting)
+            .decides("question", 0.95),
+    );
+    let mut member = onboarded_member().await?;
+    update!(member { remembers: false }).await?;
+
+    send(&app, &member, &text("good morning coach")).await;
+    send(&app, &member, &text("what should breakfast have then?")).await;
+
+    let said: Vec<String> = ai
+        .generations()
+        .last()
+        .expect("a generation")
+        .messages
+        .iter()
+        .map(|message| message.text.clone())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "good morning coach",
+            "Morning! Ready for breakfast?",
+            "what should breakfast have then?"
+        ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unsure_reading_asks_while_a_likely_reading_would_log(app: Application) -> laravel::Result<()> {
+    // The fake shares what's left over the other intents, so a Check-in and a correction are next most likely.
+    let ai = fake_ai(&app, FakeAi::new().decides("question", 0.5).decides("question", 0.5));
+    let member = onboarded_member().await?;
+
+    send(&app, &member, &text("is creatine worth it")).await;
+
+    assert_eq!(decisions(&ai), [JEV, MAIN_MODEL]);
+    let Card::Question(question) = &reply_to("is creatine worth it").await?.cards[0] else {
+        panic!("expected a Question Card");
+    };
+    assert_eq!(question.options[0].intent, Intent::Question);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_weigh_in_says_whether_the_trend_is_heading_up(app: Application) -> laravel::Result<()> {
+    fake_ai(&app, FakeAi::new());
+    // Both start from the 58.5 kg onboarding Weigh-in.
+    let gaining = onboarded_member().await?;
+    let losing = onboarded_member().await?;
+    // 10:00 in Ho Chi Minh City, after onboarding and well past the 4 AM Day boundary.
+    app.travel_to("2027-01-04T03:00:00Z".parse::<Timestamp>()?);
+
+    send(&app, &gaining, &text("61.8")).await;
+    send(&app, &losing, &text("57.9")).await;
+
+    assert_eq!(
+        reply_to("61.8").await?.text,
+        "Logged 61.8 kg. That's +3.3 kg this week. Heading the right way, keep it rolling."
+    );
+    assert_eq!(
+        reply_to("57.9").await?.text,
+        "Logged 57.9 kg. That's -0.6 kg this week. The scale isn't moving up yet; about 200 kcal more a day \
+         usually gets it going."
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn another_members_messages_and_entries_are_not_found(app: Application) -> laravel::Result<()> {
     fake_ai(&app, FakeAi::new());
     let owner = onboarded_member().await?;

@@ -83,7 +83,7 @@ pub fn example(units: Units) -> &'static str {
     }
 }
 
-fn round2(kg: f64) -> f64 {
+pub(super) fn round2(kg: f64) -> f64 {
     (kg * 100.0).round() / 100.0
 }
 
@@ -141,6 +141,13 @@ fn text(card: &WeighInCard, member: &User, backdated: bool) -> laravel::Result<S
     let mut text = format!("Logged {}.", member.units.body_weight(card.weight_kg));
     if let Some(change) = card.change_week {
         text.push_str(&format!(" That's {} this week.", member.units.change(change)));
+        if !backdated {
+            text.push_str(if change > 0.0 {
+                " Heading the right way, keep it rolling."
+            } else {
+                " The scale isn't moving up yet; about 200 kcal more a day usually gets it going."
+            });
+        }
     }
     if !backdated && card.day != card.weighed_at.in_tz(&member.time_zone)?.date() {
         text.push_str(&format!(
@@ -196,7 +203,7 @@ fn parse(number: &str) -> Option<f64> {
     number.replace(',', ".").parse().ok()
 }
 
-fn is_body_weight(kg: f64) -> bool {
+pub(super) fn is_body_weight(kg: f64) -> bool {
     (LIGHTEST_KG..=HEAVIEST_KG).contains(&kg)
 }
 
