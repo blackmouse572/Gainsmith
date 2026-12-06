@@ -1,17 +1,19 @@
-//! OpenRouter and DeepSeek. Both speak OpenAI's chat completions format; OpenRouter also runs Jev
-//! through its Decisions API.
+//! OpenRouter and DeepSeek. Chat completions go through Rig (see `chat`); the key check, the model list and
+//! Jev's Decisions API, which Rig doesn't cover, are plain HTTP.
 
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 use laravel::container::singleton;
 use laravel::http::client::{self, PendingRequest, Response};
-use laravel::stream::{StreamExt, TryStreamExt, try_stream};
+use laravel::stream::{StreamExt, try_stream};
+use rig_core::providers::openrouter::extension::OpenRouterExt;
+use rig_core::streaming::{Item, StreamEvent};
 use serde_json::{Value, json};
 
 use super::{
     AiClient, AiError, CatalogueModel, Chunk, Credentials, Decided, Decision, Generated, Generation, Image, JEV,
-    Provider, Role, Source, TextStream, ToolCall, Usage,
+    Provider, TextStream, Usage, chat,
 };
 
 /// The live client, for whichever provider the Member's credentials name.
@@ -127,12 +129,12 @@ impl AiClient for ProviderClient {
         generation: &Generation,
     ) -> Result<Generated, AiError> {
         let provider = credentials.provider;
-        let request = api(credentials)
-            .post("/chat/completions")
-            .json(chat_body(provider, model, generation, false));
-        let body = json_of(provider, &send(provider, request).await?)?;
+        let response = chat::model(credentials, model)
+            .call(chat::request(provider, generation))
+            .await
+            .map_err(|error| chat::failure(provider, error))?;
 
-        read_completion(provider, &body)
+        Ok(chat::generated(&response))
     }
 
     async fn stream(
@@ -142,35 +144,22 @@ impl AiClient for ProviderClient {
         generation: &Generation,
     ) -> Result<TextStream, AiError> {
         let provider = credentials.provider;
-        let response = api(credentials)
-            .post("/chat/completions")
-            .json(chat_body(provider, model, generation, true))
-            .stream()
-            .await
-            .map_err(|_| AiError::Unreachable { provider })?;
+        let mut reply = chat::model(credentials, model)
+            .stream(chat::request(provider, generation))
+            .map_err(|error| chat::failure(provider, error))?;
 
-        if !response.successful() {
-            let response = response
-                .into_response()
-                .await
-                .map_err(|_| AiError::Unreachable { provider })?;
-            return Err(failure(provider, &response));
-        }
-
-        let mut events = response.events();
         let text = try_stream! {
-            while let Some(event) = events.try_next().await.map_err(|_| AiError::Unreachable { provider })? {
-                if event.data() == "[DONE]" {
-                    break;
+            while let Some(item) = reply.next().await {
+                match item.map_err(|error| chat::failure(provider, error))? {
+                    Item::Event(StreamEvent::Text { text, .. }) if !text.is_empty() => yield Chunk::Text(text),
+                    _ => {}
                 }
-                let chunk: Value = event.json().map_err(|_| AiError::Malformed { provider })?;
-                if let Some(text) = chunk["choices"][0]["delta"]["content"].as_str().filter(|text| !text.is_empty()) {
-                    yield Chunk::Text(text.to_owned());
-                }
-                let usage = usage_of(&chunk["usage"]);
-                if !usage.is_empty() {
-                    yield Chunk::Usage(usage);
-                }
+            }
+            let finished = reply.partial();
+            let extras = finished.extras_lossy::<OpenRouterExt>();
+            let usage = chat::usage(&finished.usage, extras.cost);
+            if !usage.is_empty() {
+                yield Chunk::Usage(usage);
             }
         };
 
@@ -308,14 +297,13 @@ async fn decide_with_chat(
         messages: vec![prompt],
         ..Generation::default()
     };
-    let mut body = chat_body(provider, model, &generation, false);
-    body["response_format"] = json!({ "type": "json_object" });
-
-    let reply = json_of(
-        provider,
-        &send(provider, api(credentials).post("/chat/completions").json(body)).await?,
-    )?;
-    let Generated { text, usage, .. } = read_completion(provider, &reply)?;
+    let request =
+        chat::request(provider, &generation).additional_params(json!({ "response_format": { "type": "json_object" } }));
+    let reply = chat::model(credentials, model)
+        .call(request)
+        .await
+        .map_err(|error| chat::failure(provider, error))?;
+    let Generated { text, usage, .. } = chat::generated(&reply);
     let Ok(picked) = serde_json::from_str::<Value>(&text) else {
         return Ok(None);
     };
@@ -348,118 +336,6 @@ async fn decide_with_chat(
 
 fn image_part(image: &Image) -> Value {
     json!({ "type": "image_url", "image_url": { "url": image.data_url() } })
-}
-
-fn chat_body(provider: Provider, model: &str, generation: &Generation, stream: bool) -> Value {
-    let mut messages = vec![json!({ "role": "system", "content": generation.system })];
-    messages.extend(generation.messages.iter().map(chat_message));
-
-    let mut body = json!({ "model": model, "messages": messages, "stream": stream });
-    if stream {
-        body["stream_options"] = json!({ "include_usage": true });
-    }
-    let mut tools: Vec<Value> = generation
-        .tools
-        .iter()
-        .map(|tool| {
-            json!({
-                "type": "function",
-                "function": { "name": tool.name, "description": tool.description, "parameters": tool.parameters },
-            })
-        })
-        .collect();
-    if generation.web_search && provider == Provider::OpenRouter {
-        tools.push(json!({ "type": "openrouter:web_search", "parameters": { "max_results": WEB_RESULTS } }));
-    }
-    if !tools.is_empty() {
-        body["tools"] = json!(tools);
-    }
-
-    body
-}
-
-/// Pages one web search reads. OpenRouter bills each result, so a few keep the Member's cost low.
-const WEB_RESULTS: u64 = 5;
-
-/// The pages OpenRouter's web search cited, once each, as `url_citation` annotations on the message.
-fn sources_of(message: &Value) -> Vec<Source> {
-    let mut sources: Vec<Source> = Vec::new();
-    for citation in message["annotations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|annotation| annotation["type"] == "url_citation")
-        .map(|annotation| &annotation["url_citation"])
-    {
-        let Some(url) = citation["url"].as_str().filter(|url| url.starts_with("http")) else {
-            continue;
-        };
-        if sources.iter().any(|source| source.url == url) {
-            continue;
-        }
-        sources.push(Source {
-            url: url.to_owned(),
-            title: citation["title"].as_str().unwrap_or(url).trim().to_owned(),
-        });
-    }
-
-    sources
-}
-
-fn chat_message(message: &super::Message) -> Value {
-    let content = if message.images.is_empty() {
-        json!(message.text)
-    } else {
-        let mut parts = vec![json!({ "type": "text", "text": message.text })];
-        parts.extend(message.images.iter().map(image_part));
-        json!(parts)
-    };
-
-    match message.role {
-        Role::User => json!({ "role": "user", "content": content }),
-        Role::Assistant if message.tool_calls.is_empty() => json!({ "role": "assistant", "content": content }),
-        Role::Assistant => json!({
-            "role": "assistant",
-            "content": content,
-            "tool_calls": message.tool_calls.iter().map(|call| json!({
-                "id": call.id,
-                "type": "function",
-                "function": { "name": call.name, "arguments": call.arguments.to_string() },
-            })).collect::<Vec<_>>(),
-        }),
-        Role::Tool => json!({ "role": "tool", "tool_call_id": message.tool_call_id, "content": content }),
-    }
-}
-
-fn read_completion(provider: Provider, body: &Value) -> Result<Generated, AiError> {
-    let message = &body["choices"][0]["message"];
-    if message.is_null() {
-        return Err(AiError::Malformed { provider });
-    }
-
-    let tool_calls = message["tool_calls"]
-        .as_array()
-        .map(|calls| {
-            calls
-                .iter()
-                .map(|call| ToolCall {
-                    id: call["id"].as_str().unwrap_or_default().to_owned(),
-                    name: call["function"]["name"].as_str().unwrap_or_default().to_owned(),
-                    arguments: call["function"]["arguments"]
-                        .as_str()
-                        .and_then(|arguments| serde_json::from_str(arguments).ok())
-                        .unwrap_or(Value::Null),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    Ok(Generated {
-        text: message["content"].as_str().unwrap_or_default().to_owned(),
-        tool_calls,
-        usage: usage_of(&body["usage"]),
-        sources: sources_of(message),
-    })
 }
 
 /// Chat completions name tokens prompt and completion; Jev names them input and output. OpenRouter adds the cost.

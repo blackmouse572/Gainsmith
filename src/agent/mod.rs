@@ -20,7 +20,7 @@ use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Image, Usage};
 use crate::models::{
-    AiConnection, AiUsage, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption,
+    AiConnection, AiUsage, Author, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption,
     TrainingPlan, User,
 };
 use crate::photos;
@@ -162,10 +162,21 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let intent = match (message.intent, plain) {
         (Some(intent), _) | (None, Some(intent)) => intent,
         (None, None) => {
-            let reading = classify(ai, &Readers::of(&connection), &subject.text, photo.as_ref()).await?;
+            let offered = suggestion::just_offered(&subject).await?;
+            let earlier = last_said(&subject).await?;
+            let reading = classify(
+                ai,
+                &Readers::of(&connection),
+                &subject.text,
+                photo.as_ref(),
+                earlier.as_deref(),
+            )
+            .await?;
             spent(&connection, message, &reading.spent).await?;
             match reading.value {
                 Classified::Sure(intent) => intent,
+                // Right after a Suggestion, an unclear message like "đồ quốc tế đi" is asking for other foods.
+                Classified::Unsure(_) if offered.is_some() && subject.photo_path.is_none() => Intent::Suggestion,
                 Classified::Unsure(likely) if member.asks_when_unsure => return Ok(ask(&subject, likely)),
                 Classified::Unsure(likely) => likely.first().copied().unwrap_or(Intent::SmallTalk),
             }
@@ -180,6 +191,65 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
     let reply = act(ai, &connection, member, &subject, message.id, intent, photo).await?;
 
     Ok(remembered.into_iter().map(Card::Remembered).fold(reply, Reply::card))
+}
+
+/// How far back the Thread still frames a new message.
+const RECENT_SECONDS: i64 = 3 * 60 * 60;
+
+/// How many earlier messages the models read with a new one.
+const RECENT_MESSAGES: u64 = 24;
+
+/// The Thread's last few turns before this message, oldest first, so a follow-up like "đồ quốc tế đi" reads in
+/// context. Starts at a Member turn, as some providers require.
+async fn history(message: &Message) -> laravel::Result<Vec<ai::Message>> {
+    let mut earlier = Message::query()
+        .filter(Message::user_id.eq(message.user_id))
+        .filter(Message::id.lt(message.id))
+        .order_by(Message::id.desc())
+        .limit(RECENT_MESSAGES)
+        .get()
+        .await?;
+    earlier.reverse();
+
+    let turns: Vec<ai::Message> = earlier
+        .iter()
+        .filter(|earlier| message.created_at.as_second() - earlier.created_at.as_second() <= RECENT_SECONDS)
+        .filter_map(|earlier| {
+            let said = said(earlier);
+            match earlier.author {
+                _ if said.is_empty() => None,
+                Author::Member => Some(ai::Message::user(&said)),
+                Author::Agent => Some(ai::Message::assistant(&said)),
+            }
+        })
+        .skip_while(|turn| turn.role != ai::Role::User)
+        .collect();
+
+    Ok(turns)
+}
+
+/// What the coach's last reply said, for reading the Member's next message.
+async fn last_said(message: &Message) -> laravel::Result<Option<String>> {
+    let turns = history(message).await?;
+
+    Ok(turns
+        .last()
+        .filter(|turn| turn.role == ai::Role::Assistant)
+        .map(|turn| format!("The coach just said: {}", turn.text)))
+}
+
+/// A message in words a model reads: its text, plus the foods a Suggestion Card offered.
+fn said(message: &Message) -> String {
+    let offered = message.cards.iter().find_map(|card| match card {
+        Card::Suggestion(card) => Some(suggestion::offered(card)),
+        _ => None,
+    });
+
+    [message.text.trim().to_owned(), offered.unwrap_or_default()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The message to act on: the one a Question Card asked about, when this message answers it.
@@ -258,13 +328,15 @@ pub enum Classified {
 }
 
 /// Which intent a message, and the photo sent with it, has: by the decision model and then the main model.
+/// `earlier` is what the coach just said, when the message may be answering it.
 pub async fn classify(
     ai: &dyn AiClient,
     readers: &Readers,
     text: &str,
     photo: Option<&Image>,
+    earlier: Option<&str>,
 ) -> Result<Reading<Classified>, AiError> {
-    let reading = cascade(ai, readers, &intent_decision(text, photo)).await?;
+    let reading = cascade(ai, readers, &intent_decision(text, photo, earlier)).await?;
     let value = match confident(reading.value.as_ref()) {
         Some(intent) => Classified::Sure(intent),
         None => Classified::Unsure(likely(reading.value.as_ref())),
@@ -316,15 +388,20 @@ fn spending(model: &str, decided: Option<&Decided>) -> Vec<Spent> {
         .collect()
 }
 
-fn intent_decision(text: &str, photo: Option<&Image>) -> Decision {
+fn intent_decision(text: &str, photo: Option<&Image>, earlier: Option<&str>) -> Decision {
+    let text = match (photo, text.trim()) {
+        (Some(_), "") => "(A photo with no caption.)",
+        _ => text,
+    };
+    let context = match earlier {
+        Some(earlier) => format!("{earlier}\n\nThe Member's message: {text}"),
+        None => text.to_owned(),
+    };
     let decision = match photo {
         Some(photo) => Decision::new("What is the Member's message and photo about?")
-            .context(match text.trim() {
-                "" => "(A photo with no caption.)",
-                text => text,
-            })
+            .context(&context)
             .image(photo.clone()),
-        None => Decision::new("What is the Member's message about?").context(text),
+        None => Decision::new("What is the Member's message about?").context(&context),
     };
 
     Intent::ALL.into_iter().fold(decision, |decision, intent| {
@@ -420,9 +497,9 @@ async fn act(
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
         Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
-        Intent::Suggestion => suggestion::suggest(ai, connection, member, replying_to).await,
+        Intent::Suggestion => suggestion::suggest(ai, connection, member, subject, replying_to).await,
         Intent::DailyTarget => daily_target::change(ai, connection, member, subject).await,
-        Intent::SmallTalk => chat(ai, connection, member, replying_to, &subject.text).await,
+        Intent::SmallTalk => chat(ai, connection, member, replying_to, subject).await,
     }
 }
 
@@ -432,12 +509,14 @@ async fn chat(
     connection: &AiConnection,
     member: &User,
     replying_to: i64,
-    text: &str,
+    subject: &Message,
 ) -> Result<Reply, Failure> {
     let member_id = member.id;
+    let mut messages = history(subject).await?;
+    messages.push(ai::Message::user(&subject.text));
     let generation = Generation {
         system: for_member(COACH.into(), member, &Memory::of(member_id).await?),
-        messages: vec![ai::Message::user(text)],
+        messages,
         tools: Vec::new(),
         ..Generation::default()
     };

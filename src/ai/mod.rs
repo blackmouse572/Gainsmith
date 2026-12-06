@@ -4,8 +4,10 @@
 //! [`ProviderClient`] for OpenRouter and DeepSeek, and tests swap in [`FakeAi`].
 
 mod catalogue;
+mod chat;
 mod fake;
 mod providers;
+mod transport;
 
 use std::collections::BTreeMap;
 use std::fmt;

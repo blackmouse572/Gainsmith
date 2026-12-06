@@ -45,6 +45,7 @@ pub struct FakeAi {
     replies: Mutex<VecDeque<Generated>>,
     calls: Mutex<Vec<FakeCall>>,
     generations: Mutex<Vec<Generation>>,
+    asked: Mutex<Vec<Decision>>,
 }
 
 impl FakeAi {
@@ -100,6 +101,11 @@ impl FakeAi {
     /// Every generation the app asked for, in order, with the messages and tools it sent.
     pub fn generations(&self) -> Vec<Generation> {
         self.generations.lock().unwrap().clone()
+    }
+
+    /// Every decision the app asked for, in order, with its context.
+    pub fn decisions(&self) -> Vec<Decision> {
+        self.asked.lock().unwrap().clone()
     }
 
     fn record(&self, call: FakeCall) {
@@ -187,6 +193,7 @@ impl AiClient for FakeAi {
             model: model.to_owned(),
             question: decision.question.clone(),
         });
+        self.asked.lock().unwrap().push(decision.clone());
         let usage = self.charges(credentials)?;
 
         let Some(mut decided) = self

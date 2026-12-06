@@ -7,7 +7,9 @@ use serde_json::json;
 use super::{Failure, Reply, for_member, meal};
 use crate::ai::{self, AiClient, Generation, Tool};
 use crate::day;
-use crate::models::{AiConnection, AiUsage, Card, Memory, Purpose, Slot, SuggestedFood, SuggestionCard, User};
+use crate::models::{
+    AiConnection, AiUsage, Author, Card, Memory, Message, Purpose, Slot, SuggestedFood, SuggestionCard, User,
+};
 use crate::today::{Pace, Today, round_to_ten, thousands};
 
 const SUGGEST_FOODS: &str = "suggest_foods";
@@ -15,10 +17,45 @@ const SUGGEST_FOODS: &str = "suggest_foods";
 /// How many foods a Suggestion Card offers at most.
 const MOST_FOODS: usize = 3;
 
+/// How far back a Suggestion still frames the Member's next message, like "đồ quốc tế đi".
+const FOLLOW_UP_SECONDS: i64 = 3 * 60 * 60;
+
+/// How many messages back to look for it: the Member may have been asked a question in between.
+const FOLLOW_UP_MESSAGES: u64 = 4;
+
+/// The Suggestion Card the coach offered just before this message, which the message may be answering.
+pub(super) async fn just_offered(message: &Message) -> laravel::Result<Option<SuggestionCard>> {
+    let earlier = Message::query()
+        .filter(Message::user_id.eq(message.user_id))
+        .filter(Message::id.lt(message.id))
+        .order_by(Message::id.desc())
+        .limit(FOLLOW_UP_MESSAGES)
+        .get()
+        .await?;
+
+    Ok(earlier
+        .into_iter()
+        .filter(|earlier| earlier.author == Author::Agent)
+        .filter(|earlier| message.created_at.as_second() - earlier.created_at.as_second() <= FOLLOW_UP_SECONDS)
+        .find_map(|earlier| {
+            earlier.cards.iter().find_map(|card| match card {
+                Card::Suggestion(card) => Some(card.clone()),
+                _ => None,
+            })
+        }))
+}
+
+/// What the coach just offered, in words a model reads.
+pub(super) fn offered(card: &SuggestionCard) -> String {
+    let foods: Vec<&str> = card.foods.iter().map(|food| food.name.as_str()).collect();
+    format!("(Suggested: {}.)", foods.join("; "))
+}
+
 pub async fn suggest(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
+    subject: &Message,
     replying_to: i64,
 ) -> Result<Reply, Failure> {
     let now = laravel::now().timestamp();
@@ -34,13 +71,28 @@ pub async fn suggest(
     let slot = Slot::at(local.hour(), local.minute());
     let pace = today.pace_at(now, &member.time_zone)?;
     let memories = Memory::of(member.id).await?;
+    let earlier = just_offered(subject).await?;
+    let mut system = instructions(&today, slot, &day::clock(now, &member.time_zone)?);
+    if let Some(earlier) = &earlier {
+        system.push_str(&format!(
+            " You just suggested {}. Offer different foods this time, unless the Member asks for one of those again.",
+            earlier
+                .foods
+                .iter()
+                .map(|food| food.name.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
+    let request = match subject.text.trim() {
+        "" => "What should I eat next?",
+        text => text,
+    };
+    let mut messages = super::history(subject).await?;
+    messages.push(ai::Message::user(request));
     let generation = Generation {
-        system: for_member(
-            instructions(&today, slot, &day::clock(now, &member.time_zone)?),
-            member,
-            &memories,
-        ),
-        messages: vec![ai::Message::user("What should I eat next?")],
+        system: for_member(system, member, &memories),
+        messages,
         tools: vec![suggest_foods_tool()],
         ..Generation::default()
     };
@@ -81,19 +133,24 @@ pub async fn suggest(
         }));
     };
 
-    Ok(
-        Reply::new(lead_in(foods.len(), &today)).card(Card::Suggestion(SuggestionCard {
-            slot,
-            time: day::clock(now, &member.time_zone)?,
-            title: title(&today, pace),
-            why: suggested.why.trim().to_owned(),
-            foods,
-        })),
-    )
+    let text = match suggested.reply.trim() {
+        "" => lead_in(foods.len(), &today),
+        reply => reply.to_owned(),
+    };
+
+    Ok(Reply::new(text).card(Card::Suggestion(SuggestionCard {
+        slot,
+        time: day::clock(now, &member.time_zone)?,
+        title: title(&today, pace),
+        why: suggested.why.trim().to_owned(),
+        foods,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
 struct Suggested {
+    #[serde(default)]
+    reply: String,
     #[serde(default)]
     why: String,
     foods: Vec<meal::DraftItem>,
@@ -131,10 +188,19 @@ fn instructions(today: &Today, slot: Slot, clock: &str) -> String {
     format!(
         "You are Gainsmith, a coach in a gym tracker that helps a skinny Member gain weight. It is {clock}, time for \
 {slot}. {gap}. Call {SUGGEST_FOODS} once with {MOST_FOODS} different foods the Member could have now, each one a \
-single realistic serving that on its own closes a good part of that gap without going far past it. Prefer foods that \
-are easy to get in Vietnam and cheap, and lean on protein when protein is behind. Give each food's amount, calories \
-and grams of protein. In `why`, say in one short sentence which of the Member's Memories, budget or the time of day \
-shaped the picks. Write names and `why` in English unless the Memories are in Vietnamese."
+single realistic serving that on its own closes a good part of that gap without going far past it. Give each food's \
+amount, calories and grams of protein, and lean on protein when protein is behind.
+
+The Member's message comes first. When it asks for a cuisine, style, dish, place or mood (\"international food\", \
+\"đồ Nhật\", \"something sweet\", \"no rice\", \"from 7-Eleven\"), every pick must be exactly that, even when it is \
+nothing like their usual foods or Memories. Only when it asks for nothing in particular, lean on their Memories and on \
+cheap foods that are easy to get in Vietnam, and mix it up instead of reaching for the same dishes every time. Never \
+suggest a food their Memories rule out.
+
+In `reply`, talk to the Member in one or two short sentences, the way a gym buddy would hand over these picks: react \
+to what they asked for, and say it fresh each time instead of a set phrase. Don't list the foods there, the Card \
+shows them. In `why`, say in one short sentence what shaped the picks: their request, a Memory, budget or the time of \
+day. Keep dish names the way people say them, so Vietnamese dishes keep their Vietnamese names."
     )
 }
 
@@ -184,6 +250,10 @@ fn suggest_foods_tool() -> Tool {
         parameters: json!({
             "type": "object",
             "properties": {
+                "reply": {
+                    "type": "string",
+                    "description": "What you say to the Member with the picks, in one or two short, lively sentences."
+                },
                 "why": {
                     "type": "string",
                     "description": "One short sentence on what shaped the picks, like \"No beef, from your Memories.\""
@@ -203,7 +273,7 @@ fn suggest_foods_tool() -> Tool {
                     }
                 }
             },
-            "required": ["why", "foods"]
+            "required": ["reply", "why", "foods"]
         }),
     }
 }
