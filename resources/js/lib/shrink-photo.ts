@@ -1,8 +1,8 @@
-/** The longest side a photo keeps before upload: enough for the main model to read a plate or a PT's sheet. */
-const LONGEST_SIDE = 1600;
+/** The longest side a photo keeps before upload: the most Jev reads, and enough for the main model to read a plate or a PT's sheet. */
+const LONGEST_SIDE = 1568;
 
 /**
- * Scales a phone photo down to a JPEG of at most 1600px on its longest side, so uploads are quick and the main model
+ * Scales a phone photo down to a JPEG of at most 1568px on its longest side, so uploads are quick and the main model
  * reads fewer tokens. Anything the browser can't draw is sent as it is.
  */
 export async function shrinkPhoto(file: File): Promise<File> {

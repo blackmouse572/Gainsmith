@@ -62,8 +62,12 @@ fn failure(provider: Provider, response: &Response) -> AiError {
     let body: Value = response.json().unwrap_or_default();
     let message = body["error"]["message"]
         .as_str()
+        .or_else(|| body["detail"]["message"].as_str())
         .map(str::to_owned)
         .unwrap_or_else(|| response.text().into_owned());
+    if matches!(status, 400 | 413 | 422) && message.to_ascii_lowercase().contains("image") {
+        return AiError::Photo { provider, message };
+    }
 
     AiError::Provider {
         provider,
