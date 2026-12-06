@@ -197,7 +197,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
 const RECENT_SECONDS: i64 = 3 * 60 * 60;
 
 /// How many earlier messages the models read with a new one.
-const RECENT_MESSAGES: u64 = 6;
+const RECENT_MESSAGES: u64 = 24;
 
 /// The Thread's last few turns before this message, oldest first, so a follow-up like "đồ quốc tế đi" reads in
 /// context. Starts at a Member turn, as some providers require.
