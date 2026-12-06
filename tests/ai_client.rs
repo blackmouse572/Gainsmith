@@ -325,7 +325,11 @@ async fn tool_results_go_back_to_the_model_with_their_call(_app: Application) ->
             Message::calling("", vec![call.clone()]),
             Message::tool_result(&call, &json!({ "kg": 57.2 })),
         ],
-        tools: vec![],
+        tools: vec![Tool {
+            name: "weigh_in_near".into(),
+            description: "The Weigh-in closest to a day.".into(),
+            parameters: json!({ "type": "object", "properties": { "day": { "type": "string" } } }),
+        }],
         ..Generation::default()
     };
 
@@ -406,7 +410,7 @@ async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Resul
             .header("content-type", "text/event-stream")
             .body(concat!(
                 "data: {\"choices\":[{\"delta\":{\"content\":\"Nice \"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\"lift!\"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"lift!\"},\"finish_reason\":\"stop\"}]}\n\n",
                 "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":3,\"cost\":0.00017}}\n\n",
                 "data: [DONE]\n\n",
             )),
@@ -436,7 +440,7 @@ async fn replies_stream_as_they_are_written(_app: Application) -> laravel::Resul
             }),
         ]
     );
-    http.assert_sent(|request| request.data()["stream_options"]["include_usage"] == true);
+    http.assert_sent(|request| request.data()["stream"] == true);
 
     Ok(())
 }
