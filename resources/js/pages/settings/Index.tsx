@@ -20,7 +20,9 @@ export default function SettingsIndex({ provider, calories }: { provider: string
 
     useEffect(() => {
         if (window.matchMedia('(min-width: 768px)').matches) {
-            router.replace({ url: '/settings/preferences' });
+            // router.replace only swaps the URL on the client and would leave this phone-only list (hidden on md+)
+            // as a blank page, so fetch Preferences from the server.
+            router.visit('/settings/preferences', { replace: true });
         }
     }, []);
 
