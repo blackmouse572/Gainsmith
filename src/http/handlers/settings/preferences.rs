@@ -33,6 +33,8 @@ pub struct PreferencesForm {
     pub edits_plan_from_chat: bool,
     #[serde(default)]
     pub uses_instructions: bool,
+    #[serde(default)]
+    pub converses: bool,
     #[validate(max_length(1500).message("Keep it under 1,500 characters."))]
     pub about_me: Option<String>,
     #[validate(max_length(1500).message("Keep it under 1,500 characters."))]
@@ -69,6 +71,7 @@ pub async fn update(member: Authenticated<User>, Valid(form): Valid<PreferencesF
         remembers: form.remembers,
         edits_plan_from_chat: form.edits_plan_from_chat,
         uses_instructions: form.uses_instructions,
+        converses: form.converses,
         about_me: form.about_me.unwrap_or_default().trim().to_owned(),
         coach_style: form.coach_style.unwrap_or_default().trim().to_owned(),
     })
@@ -92,6 +95,7 @@ struct Preferences {
     remembers: bool,
     edits_plan_from_chat: bool,
     uses_instructions: bool,
+    converses: bool,
     about_me: String,
     coach_style: String,
 }
@@ -109,6 +113,7 @@ impl Preferences {
             remembers: member.remembers,
             edits_plan_from_chat: member.edits_plan_from_chat,
             uses_instructions: member.uses_instructions,
+            converses: member.converses,
             about_me: member.about_me.clone(),
             coach_style: member.coach_style.clone(),
         }

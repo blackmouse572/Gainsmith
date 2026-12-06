@@ -3,6 +3,7 @@
 
 mod answer;
 mod check_in;
+mod conversation;
 mod correction;
 mod daily_target;
 mod data;
@@ -16,12 +17,14 @@ mod workout;
 
 pub use memory::states_a_fact;
 
+use std::sync::Arc;
+
 use laravel::stream::StreamExt;
 
 use crate::ai::{self, AiClient, AiError, Chunk, Credentials, Decided, Decision, Generation, Image, Usage};
 use crate::models::{
-    AiConnection, AiUsage, Author, Card, FixAiKeyCard, Intent, Memory, Message, Purpose, QuestionCard, QuestionOption,
-    TrainingPlan, User,
+    AiConnection, AiUsage, Author, Card, FixAiKeyCard, Intent, Memory, Message, PlannedDay, Purpose, QuestionCard,
+    QuestionOption, TrainingPlan, User, WeighIn,
 };
 use crate::photos;
 use crate::today::{Today, thousands};
@@ -38,6 +41,19 @@ preachy, never robotic.";
 
 const COACH: &str = "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
 Answer in one to three short sentences. You can log weigh-ins, meals and workouts, and set reminders.";
+
+/// What makes small talk feel like a training partner rather than a chatbot.
+const PARTNER: &str = "Be a partner, not a responder. Answer what the Member said first; a greeting gets a greeting, \
+not their numbers. When it fits, notice one useful thing from where they stand and offer one next step, like asking \
+whether they want food ideas for the protein gap or mentioning today's session. Don't list foods yourself: when they \
+want ideas, they get them with a Log it button on each. Skip all this when they're joking around or venting, and \
+never lecture.";
+
+/// Small talk without tools: logging happens elsewhere in the pipeline.
+const TALKS_ONLY: &str = "This reply logs nothing, so never say something is logged. The app does log from the \
+Thread, so never say it can't: when the Member wants something logged, ask them to send just that, like \"ate 2 bánh \
+mì trứng\". Numbers about the Member come only from where they stand below. When they mention eating something \
+that isn't logged, ask what it was instead of guessing amounts.";
 
 const MEMORIES: &str = "What the Member has told you (their Memories). Respect these in every answer, \
 and never suggest something they rule out:";
@@ -121,7 +137,7 @@ impl Reply {
 }
 
 /// Runs the pipeline on one Member message. Provider errors become a failed reply; app errors are returned.
-pub async fn respond(ai: &dyn AiClient, member: &User, message: &Message) -> laravel::Result<Reply> {
+pub async fn respond(ai: &Arc<dyn AiClient>, member: &User, message: &Message) -> laravel::Result<Reply> {
     match run(ai, member, message).await {
         Ok(reply) => Ok(reply),
         Err(Failure::Ai(error)) if error.needs_new_key() => Ok(Reply::awaiting_key(&error, message)),
@@ -130,7 +146,8 @@ pub async fn respond(ai: &dyn AiClient, member: &User, message: &Message) -> lar
     }
 }
 
-async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Reply, Failure> {
+async fn run(shared: &Arc<dyn AiClient>, member: &User, message: &Message) -> Result<Reply, Failure> {
+    let ai = &**shared;
     let Some(connection) = AiConnection::of(member.id).await?.filter(AiConnection::is_ready) else {
         return Ok(Reply::failed(
             "Connect your AI in Settings so I can read your messages.",
@@ -177,7 +194,11 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
                 Classified::Sure(intent) => intent,
                 // Right after a Suggestion, an unclear message like "đồ quốc tế đi" is asking for other foods.
                 Classified::Unsure(_) if offered.is_some() && subject.photo_path.is_none() => Intent::Suggestion,
-                Classified::Unsure(likely) if member.asks_when_unsure => return Ok(ask(&subject, likely)),
+                Classified::Unsure(likely)
+                    if member.asks_when_unsure && worth_asking(member, &likely, photo.is_some()) =>
+                {
+                    return Ok(ask(&subject, likely));
+                }
                 Classified::Unsure(likely) => likely.first().copied().unwrap_or(Intent::SmallTalk),
             }
         }
@@ -188,7 +209,7 @@ async fn run(ai: &dyn AiClient, member: &User, message: &Message) -> Result<Repl
         memory::remember(ai, &connection, member, message, &subject).await?
     };
 
-    let reply = act(ai, &connection, member, &subject, message.id, intent, photo).await?;
+    let reply = act(shared, &connection, member, &subject, message.id, intent, photo).await?;
 
     Ok(remembered.into_iter().map(Card::Remembered).fold(reply, Reply::card))
 }
@@ -437,6 +458,20 @@ fn likely(decided: Option<&Decided>) -> Vec<Intent> {
         .collect()
 }
 
+/// Whether an unsure reading gets a Question Card rather than an answer. A misread is only costly when it would
+/// log or change something: talk just gets answered. Without `converses` the reply to talk can't log, so any
+/// likely reading that writes is worth asking about; the conversation agent can log, so only the likeliest counts.
+fn worth_asking(member: &User, likely: &[Intent], photo: bool) -> bool {
+    if photo {
+        return true;
+    }
+    match likely.first() {
+        None => true,
+        Some(first) if member.converses => first.writes(),
+        Some(_) => likely.iter().any(|intent| intent.writes()),
+    }
+}
+
 fn ask(subject: &Message, likely: Vec<Intent>) -> Reply {
     Reply::new("").card(Card::Question(QuestionCard {
         question: "What should I log this as?".into(),
@@ -453,7 +488,7 @@ fn ask(subject: &Message, likely: Vec<Intent>) -> Reply {
 }
 
 async fn act(
-    ai: &dyn AiClient,
+    shared: &Arc<dyn AiClient>,
     connection: &AiConnection,
     member: &User,
     subject: &Message,
@@ -461,7 +496,11 @@ async fn act(
     intent: Intent,
     photo: Option<Image>,
 ) -> Result<Reply, Failure> {
+    let ai = &**shared;
     match intent {
+        Intent::SmallTalk | Intent::Question if member.converses => {
+            conversation::reply(Arc::clone(shared), connection, member, subject, replying_to).await
+        }
         Intent::WeighIn => match weigh_in::find(&subject.text, member.units) {
             Some(weight_kg) => {
                 let when = crate::day::When::days_back(crate::day::days_back(&subject.text).unwrap_or_default())
@@ -496,7 +535,7 @@ async fn act(
         }
         Intent::TrainingPlan => training_plan::propose(ai, connection, member, subject, photo).await,
         Intent::PlannedDay => Ok(training_plan::today(member).await?),
-        Intent::Question => answer::question(ai, connection, member, replying_to, &subject.text).await,
+        Intent::Question => answer::question(ai, connection, member, subject, replying_to).await,
         Intent::Suggestion => suggestion::suggest(ai, connection, member, subject, replying_to).await,
         Intent::DailyTarget => daily_target::change(ai, connection, member, subject).await,
         Intent::SmallTalk => chat(ai, connection, member, replying_to, subject).await,
@@ -514,8 +553,9 @@ async fn chat(
     let member_id = member.id;
     let mut messages = history(subject).await?;
     messages.push(ai::Message::user(&subject.text));
+    let system = format!("{COACH} {PARTNER}\n\n{TALKS_ONLY}\n\n{}", standing(member).await?);
     let generation = Generation {
-        system: for_member(COACH.into(), member, &Memory::of(member_id).await?),
+        system: for_member(system, member, &Memory::of(member_id).await?),
         messages,
         tools: Vec::new(),
         ..Generation::default()
@@ -545,6 +585,71 @@ async fn chat(
     }
 
     Ok(Reply::new(reply.trim()))
+}
+
+/// Where the Member stands right now, in words the coach reads, so small talk can notice what matters.
+async fn standing(member: &User) -> laravel::Result<String> {
+    let now = laravel::now().timestamp();
+    let today = Today::of(member).await?;
+    let local = now.in_tz(&member.time_zone).map_err(laravel::Error::from)?;
+    let mut lines = vec![
+        "Where the Member stands right now (use it, don't recite it):".to_owned(),
+        format!(
+            "- It is {} on {} where the Member is. A Day runs from 4 AM to 4 AM, so the current Day is {}; count \
+             \"yesterday\" or \"last week\" back from it.",
+            crate::day::clock(now, &member.time_zone)?,
+            local.strftime("%A %-d %B %Y"),
+            today.day
+        ),
+    ];
+
+    if today.kcal.target > 0 {
+        lines.push(format!(
+            "- Today: {} of {} kcal and {} of {} g protein eaten. {}",
+            thousands(today.kcal.eaten),
+            thousands(today.kcal.target),
+            today.protein.eaten,
+            today.protein.target,
+            today.summary()
+        ));
+        let pace = today.pace_at(now, &member.time_zone)?;
+        if pace.is_behind() {
+            lines.push(format!(
+                "- Behind pace for this time of day by {} kcal and {} g protein.",
+                thousands(pace.kcal_behind),
+                pace.protein_behind
+            ));
+        }
+    } else {
+        lines.push("- No Daily Target set yet.".to_owned());
+    }
+
+    match WeighIn::latest_of(member.id).await? {
+        Some(weigh_in) => lines.push(format!(
+            "- Last Weigh-in: {}, {}.",
+            member.units.body_weight(weigh_in.weight_kg),
+            crate::day::label(crate::day::of(weigh_in.weighed_at, &member.time_zone)?, today.day)
+        )),
+        None => lines.push("- No Weigh-in logged yet.".to_owned()),
+    }
+
+    if TrainingPlan::current(member.id).await?.is_some() {
+        lines.push(match PlannedDay::for_day(member.id, today.day).await? {
+            Some(planned) => format!(
+                "- Today's Planned Day: {} ({}).",
+                planned.name,
+                planned
+                    .exercises
+                    .iter()
+                    .map(|exercise| exercise.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => "- Today is a rest day in the Training Plan.".to_owned(),
+        });
+    }
+
+    Ok(lines.join("\n"))
 }
 
 async fn spent(connection: &AiConnection, message: &Message, spent: &[Spent]) -> laravel::Result<()> {
@@ -580,8 +685,8 @@ fn for_member(mut system: String, member: &User, memories: &[Memory]) -> String 
     system.push(' ');
     system.push_str(PERSONALITY);
     system.push_str(&format!(
-        "\n\nReply in {}, whatever language the Member writes in. Give weights and heights in {}; the app stores \
-         kilograms, so convert.",
+        "\n\nReply in {}, whatever language the Member writes in. Give weights and heights in {}; the app's own \
+         numbers are in kilograms, so convert them when you write.",
         member.language.name(),
         member.units.describe()
     ));

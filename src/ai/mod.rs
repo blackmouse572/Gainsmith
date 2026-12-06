@@ -3,6 +3,7 @@
 //! [`AiClient`] is the seam: handlers take `Inject<dyn AiClient>`, the app registers
 //! [`ProviderClient`] for OpenRouter and DeepSeek, and tests swap in [`FakeAi`].
 
+mod agent_loop;
 mod catalogue;
 mod chat;
 mod fake;
@@ -18,6 +19,7 @@ use laravel::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use agent_loop::{AgentError, AgentLoop, Ran};
 pub use catalogue::{CatalogueModel, default_models};
 pub use fake::{FakeAi, FakeCall};
 pub use providers::ProviderClient;

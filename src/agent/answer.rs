@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{Failure, Reply, data, for_member, live, record_usage};
 use crate::ai::{self, AiClient, Credentials, Generation, Provider, Source, Tool, ToolCall};
 use crate::day;
-use crate::models::{AiConnection, AiUsage, Memory, Purpose, User};
+use crate::models::{AiConnection, AiUsage, Memory, Message, Purpose, User};
 
 /// Rounds of tool calls before the model must answer with what it has.
 const MOST_LOOK_UPS: usize = 4;
@@ -16,15 +16,17 @@ const MOST_LOOK_UPS: usize = 4;
 /// research reads the same as the rest of the reply.
 const RESEARCHER: &str = "deepseek/deepseek-v3.2";
 
-const RESEARCH: &str = "research";
+pub(super) const RESEARCH: &str = "research";
 
 pub async fn question(
     ai: &dyn AiClient,
     connection: &AiConnection,
     member: &User,
+    subject: &Message,
     replying_to: i64,
-    text: &str,
 ) -> Result<Reply, Failure> {
+    let mut messages = super::history(subject).await?;
+    messages.push(ai::Message::user(&subject.text));
     let credentials = connection.credentials();
     let main_model = connection.main_model.as_deref().unwrap_or_default();
     let search = Search::of(connection);
@@ -34,7 +36,7 @@ pub async fn question(
     }
     let mut generation = Generation {
         system: for_member(instructions(member, &search)?, member, &Memory::of(member.id).await?),
-        messages: vec![ai::Message::user(text)],
+        messages,
         tools,
         web_search: matches!(search, Search::Built),
     };
@@ -73,7 +75,7 @@ pub async fn question(
 }
 
 /// How the model can reach the web, if at all.
-enum Search {
+pub(super) enum Search {
     /// OpenRouter searches while the main model writes.
     Built,
     /// A DeepSeek Member's extra OpenRouter key runs a search as a tool call.
@@ -82,7 +84,7 @@ enum Search {
 }
 
 impl Search {
-    fn of(connection: &AiConnection) -> Self {
+    pub(super) fn of(connection: &AiConnection) -> Self {
         match connection.provider {
             Provider::OpenRouter => Search::Built,
             Provider::DeepSeek if connection.has_jev_key() => Search::Research(connection.decision_credentials()),
@@ -97,7 +99,7 @@ struct Query {
 }
 
 /// Searches the web on OpenRouter for a DeepSeek Member and hands the findings back to the main model.
-async fn research(
+pub(super) async fn research(
     ai: &dyn AiClient,
     credentials: &Credentials,
     member_id: i64,
@@ -132,7 +134,7 @@ async fn research(
     ))
 }
 
-fn research_tool() -> Tool {
+pub(super) fn research_tool() -> Tool {
     Tool {
         name: RESEARCH.into(),
         description: "Search the web for current facts, studies or guidance, such as the protein research on \
@@ -147,7 +149,7 @@ fn research_tool() -> Tool {
 }
 
 /// Sends the answer, with the pages it drew on listed under it when the model didn't link them itself.
-async fn finish(member_id: i64, replying_to: i64, text: &str, sources: &[Source]) -> Result<Reply, Failure> {
+pub(super) async fn finish(member_id: i64, replying_to: i64, text: &str, sources: &[Source]) -> Result<Reply, Failure> {
     let text = match text.trim() {
         "" => "I couldn't work that out from your logs. Try asking another way.".to_owned(),
         text => with_sources(text, sources),
@@ -182,6 +184,17 @@ fn with_sources(text: &str, sources: &[Source]) -> String {
 
 fn instructions(member: &User, search: &Search) -> laravel::Result<String> {
     let today = day::of(laravel::now().timestamp(), &member.time_zone)?;
+
+    Ok(format!(
+        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
+Today is {weekday} {today}; a Day runs from 4 AM to 4 AM. {}",
+        looking_up(search),
+        weekday = today.strftime("%A"),
+    ))
+}
+
+/// How to answer from the Member's logs and the web: never a made-up number about them.
+pub(super) fn looking_up(search: &Search) -> String {
     let web = match search {
         Search::Built => {
             "You can search the web. Search when the answer depends on current facts, research or products, \
@@ -197,10 +210,8 @@ Member asks for something current."
         }
     };
 
-    Ok(format!(
-        "You are Gainsmith, a friendly coach in a gym tracker that helps a skinny Member gain weight. \
-Today is {weekday} {today}; a Day runs from 4 AM to 4 AM. \
-When the Member asks about their own history, use the data tools to look up every number you give about them, \
+    format!(
+        "When the Member asks about their own history, use the data tools to look up every number you give about them, \
 and never estimate, guess or invent one. When a tool finds nothing, say plainly that there isn't enough logged to \
 answer, and what to log. Weigh-ins, Meals and Food Items, Workouts with their sets, and the Training Plan can all be \
 looked up. Turn words like \"yesterday\" or \"last week\" into Days counted back from today. \
@@ -209,7 +220,6 @@ and muscle, and check their logs first when that makes it more useful. {web} \
 Give weights to one decimal and calories and protein as whole \
 numbers. Keep a simple question to one to three short sentences. For advice or research, use Markdown: a short \
 answer first, then bullet points, **bold** for the key numbers, and a small table only when comparing options. \
-Never write more than about 200 words.",
-        weekday = today.strftime("%A"),
-    ))
+Never write more than about 200 words."
+    )
 }

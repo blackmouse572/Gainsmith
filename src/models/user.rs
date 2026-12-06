@@ -53,6 +53,9 @@ pub struct User {
     /// Adds about_me and coach_style to every message; off keeps them without using them.
     #[default]
     pub uses_instructions: bool,
+    /// Sends small talk and questions to the conversation agent instead of the intent agent (beta).
+    #[default]
+    pub converses: bool,
     #[default]
     pub about_me: String,
     #[default]

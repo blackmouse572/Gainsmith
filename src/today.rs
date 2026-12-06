@@ -28,7 +28,7 @@ pub struct Pace {
 impl Pace {
     /// Small lags are normal between meals; only a real gap is worth a nudge.
     const KCAL_SLACK: i64 = 250;
-    const PROTEIN_SLACK: i64 = 20;
+    pub const PROTEIN_SLACK: i64 = 20;
 
     pub fn is_behind(self) -> bool {
         self.kcal_behind >= Self::KCAL_SLACK || self.protein_behind >= Self::PROTEIN_SLACK

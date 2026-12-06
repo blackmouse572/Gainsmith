@@ -162,6 +162,14 @@ impl Intent {
         Self::ALL.into_iter().find(|intent| intent.key() == key)
     }
 
+    /// Acting on it saves or changes something, so a misread is worth a question first.
+    pub fn writes(self) -> bool {
+        !matches!(
+            self,
+            Intent::Today | Intent::Question | Intent::SmallTalk | Intent::PlannedDay | Intent::Suggestion
+        )
+    }
+
     /// What the decision model reads for this option.
     pub fn description(self) -> &'static str {
         match self {

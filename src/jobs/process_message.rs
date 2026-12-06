@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use laravel::container::Inject;
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -84,18 +86,28 @@ impl ProcessMessage {
             return Ok(());
         }
         let member = User::find_or_fail(message.user_id).await?;
+        let ai: Arc<dyn AiClient> = ai.into();
 
         // A steering message restarts the turn with it folded in, until the turn has logged something...
-        let reply = loop {
+        let reply = 'turn: loop {
             fold_steers(&message).await?;
             let asked = with_steers(&message).await?;
             // The agent's future is deep, so it lives on the heap rather than the worker's stack...
-            task::select! {
-                reply = Box::pin(agent::respond(&*ai, &member, &asked)) => break reply?,
-                interruption = interrupted(&message) => match interruption? {
-                    Interruption::Stopped => return live::updated(member.id, message.id).await,
-                    Interruption::Steered => live::updated(member.id, message.id).await?,
-                },
+            let mut responding = Box::pin(agent::respond(&ai, &member, &asked));
+            loop {
+                task::select! {
+                    reply = &mut responding => break 'turn reply?,
+                    interruption = interrupted(&message) => match interruption? {
+                        Interruption::Stopped => return live::updated(member.id, message.id).await,
+                        // ...which the agent may have done since `interrupted` looked, so look again before
+                        // dropping the turn; if it did, the turn runs on to its reply instead.
+                        Interruption::Steered if can_start_over(&message).await? => {
+                            live::updated(member.id, message.id).await?;
+                            continue 'turn;
+                        }
+                        Interruption::Steered => {}
+                    },
+                }
             }
         };
         let status = if reply.failed { Status::Failed } else { Status::Done };
