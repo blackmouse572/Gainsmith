@@ -358,3 +358,114 @@ async fn the_afternoon_check_nudges_only_a_member_behind_pace(app: Application) 
 
     Ok(())
 }
+
+fn suggests_with_reply(reply: &str, why: &str, foods: serde_json::Value) -> Generated {
+    Generated {
+        tool_calls: vec![ToolCall {
+            id: "call_1".into(),
+            name: "suggest_foods".into(),
+            arguments: json!({ "reply": reply, "why": why, "foods": foods }),
+        }],
+        ..Generated::default()
+    }
+}
+
+fn three_international_dinners() -> serde_json::Value {
+    json!([
+        { "name": "Chicken teriyaki don", "amount": "1 bowl", "calories": 720, "protein_g": 42 },
+        { "name": "Spaghetti bolognese", "amount": "1 large plate", "calories": 780, "protein_g": 38 },
+        { "name": "Chicken shawarma wrap", "amount": "1 wrap", "calories": 650, "protein_g": 40 }
+    ])
+}
+
+#[laravel::test]
+async fn the_members_own_words_shape_the_suggestion_and_its_reply(app: Application) -> laravel::Result<()> {
+    let ai = fake_ai(
+        &app,
+        FakeAi::new().decides("suggestion", 0.92).replies(suggests_with_reply(
+            "Đổi gió đi bro, tối nay ăn Tây cho vui =))",
+            "You asked for international food.",
+            three_international_dinners(),
+        )),
+    );
+    let member = onboarded_member().await?;
+    ate_lunch(&member).await?;
+    app.travel_to(local(18, 51));
+
+    send(&app, &member, "gợi ý đồ quốc tế ăn tối").await;
+
+    let reply = reply_to("gợi ý đồ quốc tế ăn tối").await?;
+    assert_eq!(reply.text, "Đổi gió đi bro, tối nay ăn Tây cho vui =))");
+    let card = suggestion(&reply);
+    assert_eq!(card.why, "You asked for international food.");
+    assert_eq!(card.foods[0].name, "Chicken teriyaki don");
+
+    let generation = &ai.generations()[0];
+    assert_eq!(generation.messages[0].text, "gợi ý đồ quốc tế ăn tối");
+    assert!(
+        generation.system.contains("The Member's message comes first."),
+        "{}",
+        generation.system
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unclear_message_right_after_a_suggestion_asks_for_other_foods(app: Application) -> laravel::Result<()> {
+    let ai = fake_ai(
+        &app,
+        FakeAi::new()
+            .decides("suggestion", 0.92)
+            .decides("nothing", 0.95)
+            .replies(suggests(three_snacks()))
+            .decides("small_talk", 0.4)
+            .decides("small_talk", 0.4)
+            .replies(suggests_with_reply(
+                "Okela, đi một vòng thế giới nhé 🌍",
+                "You asked for international food.",
+                three_international_dinners(),
+            )),
+    );
+    let member = onboarded_member().await?;
+    ate_lunch(&member).await?;
+    app.travel_to(local(18, 50));
+    send(&app, &member, ASK).await;
+
+    send(&app, &member, "Đồ quốc tế đi").await;
+
+    let reply = reply_to("Đồ quốc tế đi").await?;
+    assert!(!reply.cards.iter().any(|card| matches!(card, Card::Question(_))));
+    assert_eq!(reply.text, "Okela, đi một vòng thế giới nhé 🌍");
+    assert_eq!(suggestion(&reply).foods[1].name, "Spaghetti bolognese");
+
+    let read = ai
+        .decisions()
+        .into_iter()
+        .rfind(|decision| decision.question == "What is the Member's message about?")
+        .expect("the message was read");
+    assert!(
+        read.context
+            .starts_with("The coach just said: Three ideas that fit the 1,510 kcal you have left: (Suggested: Greek yogurt + granola;"),
+        "{}",
+        read.context
+    );
+    assert!(
+        read.context.ends_with("The Member's message: Đồ quốc tế đi"),
+        "{}",
+        read.context
+    );
+
+    let follow_up = ai.generations().pop().expect("a second suggestion");
+    let turns: Vec<&str> = follow_up.messages.iter().map(|turn| turn.text.as_str()).collect();
+    assert_eq!(turns[0], ASK);
+    assert!(turns[1].contains("(Suggested: Greek yogurt + granola;"), "{turns:?}");
+    assert_eq!(turns[2], "Đồ quốc tế đi");
+    assert!(
+        follow_up.system.contains("Offer different foods this time"),
+        "{}",
+        follow_up.system
+    );
+
+    Ok(())
+}

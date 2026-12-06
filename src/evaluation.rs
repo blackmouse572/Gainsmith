@@ -210,7 +210,7 @@ pub async fn read(ai: &dyn AiClient, readers: &Readers, labeled: Labeled) -> Res
         });
     }
 
-    let reading = agent::classify(ai, readers, &labeled.text, None).await?;
+    let reading = agent::classify(ai, readers, &labeled.text, None, None).await?;
     let memory = agent::states_a_fact(ai, readers, &labeled.text).await?;
 
     Ok(Outcome {
