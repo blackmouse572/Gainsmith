@@ -53,11 +53,58 @@ const components: Components = {
     img: () => null,
 };
 
-/** The coach's reply with its formatting: headings, lists, bold, links and tables. Raw HTML never renders. */
-export function MarkdownText({ text, className }: { text: string; className?: string }) {
+type HastText = { type: 'text'; value: string; position?: { start: { offset?: number } } };
+type HastElement = { type: 'element'; tagName: string; properties: Record<string, unknown>; children: HastNode[] };
+type HastNode = HastText | HastElement | { type: string; children?: HastNode[] };
+
+/** Code arrives whole. Whitespace between blocks and table rows is never wrapped, so tables keep valid children. */
+const UNWRAPPED = new Set(['code', 'pre']);
+
+/**
+ * Wraps each word in its own span, and fades in those from `from` (an offset into the Markdown) on. React keys spans
+ * by their place, so words already on screen stay put and only the words a reveal adds mount and play the fade.
+ */
+function fadeWords({ from }: { from: number }) {
+    return (tree: HastNode) => wrapWords(tree, from);
+}
+
+function wrapWords(node: HastNode, from: number) {
+    if (!('children' in node) || !node.children) return;
+    node.children = node.children.flatMap((child): HastNode[] => {
+        if (child.type === 'text' && 'value' in child && /\S/.test(child.value)) {
+            const start = child.position?.start.offset ?? Infinity;
+            let offset = start;
+
+            return (child.value.match(/^\s*\S+\s*|\S+\s*/g) ?? []).map((word) => {
+                const fades = offset + word.length > from;
+                offset += word.length;
+
+                return {
+                    type: 'element',
+                    tagName: 'span',
+                    properties: fades ? { className: ['motion-safe:animate-word-in'] } : {},
+                    children: [{ type: 'text', value: word }],
+                };
+            });
+        }
+        if (child.type === 'element' && 'tagName' in child && !UNWRAPPED.has(child.tagName)) wrapWords(child, from);
+
+        return [child];
+    });
+}
+
+/**
+ * The coach's reply with its formatting: headings, lists, bold, links and tables. Raw HTML never renders. For a reply
+ * still being revealed, `fadeFrom` fades in the words added past that offset.
+ */
+export function MarkdownText({ text, className, fadeFrom }: { text: string; className?: string; fadeFrom?: number }) {
     return (
         <div className={cn('min-w-0 break-words', className)}>
-            <Markdown remarkPlugins={[remarkGfm]} components={components}>
+            <Markdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={fadeFrom === undefined ? [] : [[fadeWords, { from: fadeFrom }]]}
+                components={components}
+            >
                 {text}
             </Markdown>
         </div>

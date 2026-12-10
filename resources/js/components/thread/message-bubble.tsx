@@ -2,6 +2,20 @@ import { CircleExclamation } from '@gravity-ui/icons';
 
 import { AgentReaction } from '@/components/thread/agent-reaction';
 import { MarkdownText } from '@/components/thread/markdown-text';
+import { useSmoothText } from '@/hooks/use-smooth-text';
+
+/** A streamed reply, now saved, finishing the reveal its stream started. */
+function RevealedText({ text, from }: { text: string; from: number }) {
+    const reveal = useSmoothText(text, from);
+
+    return (
+        <MarkdownText
+            text={reveal.text}
+            fadeFrom={from}
+            className="max-w-[85%] text-base leading-relaxed text-pretty"
+        />
+    );
+}
 
 /**
  * A message in the Thread: the Member's on the right in black iron with its time, the app's as formatted text on the
@@ -14,6 +28,7 @@ export function MessageBubble({
     loggedFor,
     reaction = null,
     failed = false,
+    revealFrom,
 }: {
     from: 'member' | 'app';
     text: string;
@@ -23,6 +38,8 @@ export function MessageBubble({
     /** The agent's reaction, on a Member message. */
     reaction?: string | null;
     failed?: boolean;
+    /** On an app reply that was streamed here: how much of it the stream had revealed, so the reveal carries on. */
+    revealFrom?: number;
 }) {
     if (from === 'app') {
         return failed ? (
@@ -30,6 +47,8 @@ export function MessageBubble({
                 <CircleExclamation className="mr-1.5 inline size-4 align-[-2px]" />
                 {text}
             </div>
+        ) : revealFrom !== undefined ? (
+            <RevealedText text={text} from={revealFrom} />
         ) : (
             <MarkdownText text={text} className="max-w-[85%] text-base leading-relaxed text-pretty" />
         );

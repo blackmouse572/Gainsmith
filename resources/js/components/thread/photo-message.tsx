@@ -1,4 +1,5 @@
 import { AgentReaction } from '@/components/thread/agent-reaction';
+import { ShimmeringText } from '@/components/ui/shimmering-text';
 import { cn } from '@/lib/utils';
 
 export type PhotoState = 'uploading' | 'analysing' | 'sent';
@@ -67,7 +68,13 @@ export function PhotoMessage({
             )}
             <span className={cn('flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground')}>
                 {reaction && <AgentReaction emoji={reaction} />}
-                {state === 'uploading' ? 'Sending…' : state === 'analysing' ? 'Reading your photo…' : time}
+                {state === 'uploading' ? (
+                    <ShimmeringText text="Sending…" />
+                ) : state === 'analysing' ? (
+                    <ShimmeringText text="Reading your photo…" />
+                ) : (
+                    time
+                )}
             </span>
         </div>
     );

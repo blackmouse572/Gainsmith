@@ -39,6 +39,16 @@
         }
     }
 
+    /* A streamed reply's newest words fade in as they are revealed, so the text writes itself rather than ticks. */
+    --animate-word-in: word-in 360ms ease-out both;
+
+    @keyframes word-in {
+        from {
+            opacity: 0;
+            filter: blur(2px);
+        }
+    }
+
     /* D3 PhotoMessage: a light crosses the photo every 1.6s while the app reads it. */
     --animate-sweep: sweep 1.6s ease-in-out infinite;
 
@@ -48,6 +58,42 @@
         }
         to {
             transform: translateX(220%);
+        }
+    }
+
+    /* aicss.dev Orbs B3: each ripple dies at 62% and waits, so the three staggered blooms leave gaps and read as
+       motion outward rather than a constant haze. Blur is scaled from the 28px stage to the 20px orb. */
+    --animate-orb-bloom: orb-bloom 4.2s linear infinite both;
+
+    @keyframes orb-bloom {
+        0% {
+            opacity: 0;
+            filter: blur(0);
+            transform: scale(0.35);
+            animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
+        }
+        8% {
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(0.55);
+            animation-timing-function: linear;
+        }
+        24% {
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(0.72);
+            animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        42% {
+            opacity: 0.1;
+            filter: blur(1.3px);
+            transform: scale(1.5);
+        }
+        62%,
+        100% {
+            opacity: 0;
+            filter: blur(2px);
+            transform: scale(2.4);
         }
     }
 }

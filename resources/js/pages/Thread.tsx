@@ -1,6 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEcho } from '@laravel/echo-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/app/empty-state';
 import { FixKeyCard } from '@/components/cards/fix-key-card';
@@ -14,6 +14,14 @@ import { WeeklyReviewCard } from '@/components/cards/weekly-review-card';
 import { WeighInCard } from '@/components/cards/weigh-in-card';
 import { WorkoutCard } from '@/components/cards/workout-card';
 import { Button } from '@/components/ui/button';
+import {
+    MessageScroller,
+    MessageScrollerButton,
+    MessageScrollerContent,
+    MessageScrollerItem,
+    MessageScrollerProvider,
+    MessageScrollerViewport,
+} from '@/components/ui/message-scroller';
 import { ContextPanel } from '@/components/context/context-panel';
 import type { Context } from '@/components/context/types';
 import { CheckInMessage } from '@/components/thread/check-in-message';
@@ -46,8 +54,12 @@ export default function Thread({ messages, composer, context }: Props) {
     const [error, setError] = useState<string>();
     const [upload, setUpload] = useState<Upload>();
     const [streamed, setStreamed] = useState<Record<number, string>>({});
-    const end = useRef<HTMLDivElement>(null);
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
+    // How far each streamed reply's reveal got, by the message it answers, so the saved reply carries on from there.
+    const revealed = useRef(new Map<number, number>());
+    const noteRevealed = useCallback((messageId: number, length: number) => {
+        revealed.current.set(messageId, length);
+    }, []);
 
     const working = messages.some((message) => message.author === 'member' && message.status === 'pending');
     const running = messages.findLast(
@@ -79,10 +91,6 @@ export default function Thread({ messages, composer, context }: Props) {
         const timer = setInterval(reload, liveUpdates ? 5000 : 1200);
         return () => clearInterval(timer);
     }, [working, reload]);
-
-    useEffect(() => {
-        end.current?.scrollIntoView({ block: 'end' });
-    }, [messages.length, streamed, upload]);
 
     const stop = () =>
         running && router.post(`/messages/${running.id}/stop`, {}, { preserveScroll: true, only: ['messages'] });
@@ -171,119 +179,141 @@ export default function Thread({ messages, composer, context }: Props) {
             {liveUpdates && <LiveThread channel={composer.channel} onDelta={append} onUpdated={updated} />}
 
             <div className="flex h-full flex-col">
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                    {messages.length === 0 && !upload ? (
-                        <div className="flex min-h-full items-center justify-center">
-                            <EmptyState title="What did you eat, lift or weigh?">
-                                Tell me in your own words, in English or Vietnamese. I'll log it and keep you on pace
-                                for your Daily Target.
-                            </EmptyState>
-                        </div>
-                    ) : (
-                        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
-                            {messages.map((message) => (
-                                <Fragment key={message.id}>
-                                    {message.author === 'member' && (message.photo_path || !message.text) ? (
-                                        <PhotoMessage
-                                            state={message.status === 'pending' ? 'analysing' : 'sent'}
-                                            image={message.photo_path && `/messages/${message.id}/photo`}
-                                            caption={message.text}
-                                            time={clock.format(new Date(message.created_at))}
-                                            reaction={message.reaction}
-                                        />
-                                    ) : message.author === 'member' ? (
-                                        <MessageBubble
-                                            from="member"
-                                            text={message.text}
-                                            time={clock.format(new Date(message.created_at))}
-                                            loggedFor={
-                                                message.logged_at
-                                                    ? `${dayAndTime(message.logged_at, composer.time_zone)}`
-                                                    : undefined
-                                            }
-                                            reaction={message.reaction}
-                                        />
-                                    ) : message.cards[0]?.type === 'check_in' ? (
-                                        <CheckInMessage
-                                            kicker={message.cards[0].kicker}
-                                            text={message.text}
-                                            actions={
-                                                message.cards[0].kind === 'pace' &&
-                                                suggestsMeals &&
-                                                message === last && (
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        disabled={sending}
-                                                        onClick={() =>
-                                                            send('Suggest a snack', { intent: 'suggestion' })
-                                                        }
-                                                    >
-                                                        Suggest a snack
-                                                    </Button>
-                                                )
-                                            }
-                                        />
-                                    ) : (
-                                        <div className="group/reply flex flex-col gap-4">
-                                            {message.text && (
+                {messages.length === 0 && !upload ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center">
+                        <EmptyState title="What did you eat, lift or weigh?">
+                            Tell me in your own words, in English or Vietnamese. I'll log it and keep you on pace for
+                            your Daily Target.
+                        </EmptyState>
+                    </div>
+                ) : (
+                    // Each Member message anchors its turn: it rises to the top with a peek of the turn before, and
+                    // the reply writes itself out below it.
+                    <MessageScrollerProvider scrollPreviousItemPeek={64} scrollMargin={16}>
+                        <MessageScroller className="flex-1">
+                            <MessageScrollerViewport aria-label="Thread">
+                                <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
+                                    {messages.map((message) => (
+                                        <MessageScrollerItem
+                                            key={message.id}
+                                            messageId={String(message.id)}
+                                            scrollAnchor={message.author === 'member'}
+                                            className="flex flex-col gap-4"
+                                        >
+                                            {message.author === 'member' && (message.photo_path || !message.text) ? (
+                                                <PhotoMessage
+                                                    state={message.status === 'pending' ? 'analysing' : 'sent'}
+                                                    image={message.photo_path && `/messages/${message.id}/photo`}
+                                                    caption={message.text}
+                                                    time={clock.format(new Date(message.created_at))}
+                                                    reaction={message.reaction}
+                                                />
+                                            ) : message.author === 'member' ? (
                                                 <MessageBubble
-                                                    from="app"
+                                                    from="member"
                                                     text={message.text}
-                                                    failed={message.status === 'failed'}
+                                                    time={clock.format(new Date(message.created_at))}
+                                                    loggedFor={
+                                                        message.logged_at
+                                                            ? `${dayAndTime(message.logged_at, composer.time_zone)}`
+                                                            : undefined
+                                                    }
+                                                    reaction={message.reaction}
+                                                />
+                                            ) : message.cards[0]?.type === 'check_in' ? (
+                                                <CheckInMessage
+                                                    kicker={message.cards[0].kicker}
+                                                    text={message.text}
+                                                    actions={
+                                                        message.cards[0].kind === 'pace' &&
+                                                        suggestsMeals &&
+                                                        message === last && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                disabled={sending}
+                                                                onClick={() =>
+                                                                    send('Suggest a snack', { intent: 'suggestion' })
+                                                                }
+                                                            >
+                                                                Suggest a snack
+                                                            </Button>
+                                                        )
+                                                    }
+                                                />
+                                            ) : (
+                                                <div className="group/reply flex flex-col gap-4">
+                                                    {message.text && (
+                                                        <MessageBubble
+                                                            from="app"
+                                                            text={message.text}
+                                                            failed={message.status === 'failed'}
+                                                            revealFrom={
+                                                                message.reply_to_id === null ||
+                                                                shownAtLoad.has(message.id)
+                                                                    ? undefined
+                                                                    : revealed.current.get(message.reply_to_id)
+                                                            }
+                                                        />
+                                                    )}
+                                                    {message.cards.map((card, index) => (
+                                                        <ThreadCard
+                                                            key={index}
+                                                            card={card}
+                                                            messageId={message.id}
+                                                            fresh={!shownAtLoad.has(message.id)}
+                                                            answerable={message === last && !sending}
+                                                            onAnswer={send}
+                                                            onReply={(text) => send(text)}
+                                                        />
+                                                    ))}
+                                                    <ReplyActions
+                                                        reaction={message.reaction}
+                                                        reactions={composer.reactions}
+                                                        onReact={(emoji) => react(message.id, emoji)}
+                                                        onRetry={
+                                                            isRetryable(message)
+                                                                ? () => retry(message.reply_to_id as number)
+                                                                : undefined
+                                                        }
+                                                        failed={message.status === 'failed'}
+                                                        busy={sending || working}
+                                                    />
+                                                </div>
+                                            )}
+                                            {turnEnds.get(message.id)?.status === 'pending' && (
+                                                <StreamingText
+                                                    status="Working on it…"
+                                                    text={streamed[turnEnds.get(message.id)!.id] ?? ''}
+                                                    onShown={(length) =>
+                                                        noteRevealed(turnEnds.get(message.id)!.id, length)
+                                                    }
                                                 />
                                             )}
-                                            {message.cards.map((card, index) => (
-                                                <ThreadCard
-                                                    key={index}
-                                                    card={card}
-                                                    messageId={message.id}
-                                                    fresh={!shownAtLoad.has(message.id)}
-                                                    answerable={message === last && !sending}
-                                                    onAnswer={send}
-                                                    onReply={(text) => send(text)}
+                                            {turnEnds.get(message.id)?.status === 'stopped' && (
+                                                <StoppedNote
+                                                    onRetry={() => retry(turnEnds.get(message.id)!.id)}
+                                                    busy={sending || working}
                                                 />
-                                            ))}
-                                            <ReplyActions
-                                                reaction={message.reaction}
-                                                reactions={composer.reactions}
-                                                onReact={(emoji) => react(message.id, emoji)}
-                                                onRetry={
-                                                    isRetryable(message)
-                                                        ? () => retry(message.reply_to_id as number)
-                                                        : undefined
-                                                }
-                                                failed={message.status === 'failed'}
-                                                busy={sending || working}
+                                            )}
+                                        </MessageScrollerItem>
+                                    ))}
+                                    {upload && (
+                                        <MessageScrollerItem messageId="upload" scrollAnchor>
+                                            <PhotoMessage
+                                                state="uploading"
+                                                image={upload.image}
+                                                progress={upload.progress}
+                                                caption={upload.caption}
                                             />
-                                        </div>
+                                        </MessageScrollerItem>
                                     )}
-                                    {turnEnds.get(message.id)?.status === 'pending' && (
-                                        <StreamingText
-                                            status="Working on it…"
-                                            text={streamed[turnEnds.get(message.id)!.id] ?? ''}
-                                        />
-                                    )}
-                                    {turnEnds.get(message.id)?.status === 'stopped' && (
-                                        <StoppedNote
-                                            onRetry={() => retry(turnEnds.get(message.id)!.id)}
-                                            busy={sending || working}
-                                        />
-                                    )}
-                                </Fragment>
-                            ))}
-                            {upload && (
-                                <PhotoMessage
-                                    state="uploading"
-                                    image={upload.image}
-                                    progress={upload.progress}
-                                    caption={upload.caption}
-                                />
-                            )}
-                            <div ref={end} />
-                        </div>
-                    )}
-                </div>
+                                </MessageScrollerContent>
+                            </MessageScrollerViewport>
+                            <MessageScrollerButton variant="outline" className="rounded-full shadow-sm" />
+                        </MessageScroller>
+                    </MessageScrollerProvider>
+                )}
 
                 <div className="mx-auto w-full max-w-3xl px-4 pb-4">
                     <Composer

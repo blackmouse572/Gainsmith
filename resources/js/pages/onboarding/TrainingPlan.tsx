@@ -8,6 +8,8 @@ import { DayEditor } from '@/components/plan/day-editor';
 import { PlanDays } from '@/components/plan/plan-days';
 import { weekdayList, type PlanOutline } from '@/components/plan/types';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Orb } from '@/components/ui/orb';
+import { ShimmeringText } from '@/components/ui/shimmering-text';
 import { Textarea } from '@/components/ui/textarea';
 import { OnboardingActions, OnboardingLayout } from '@/layouts/onboarding-layout';
 
@@ -86,8 +88,8 @@ function SharePlan({ progress, current }: { progress: OnboardingProgress; curren
                     </span>
                 </div>
                 <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-                    Reading your plan…
+                    <Orb className="size-4 text-primary" />
+                    <ShimmeringText text="Reading your plan…" />
                 </p>
                 <OnboardingActions>
                     <Button variant="plate" size="lg" disabled>
