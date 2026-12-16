@@ -6,6 +6,20 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Rust-1.99%2B-000000?logo=rust&logoColor=white" alt="Rust 1.99+">
+  <img src="https://img.shields.io/badge/Laravel_for_Rust-FF2D20?logo=laravel&logoColor=white" alt="Laravel for Rust">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Inertia-v3-9553E9?logo=inertia&logoColor=white" alt="Inertia v3">
+  <img src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4">
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/OpenRouter-94A3B8?logo=openrouter&logoColor=white" alt="OpenRouter">
+  <img src="https://img.shields.io/badge/DeepSeek-4D6BFE" alt="DeepSeek">
+  <img src="https://img.shields.io/badge/Laravel_Cloud-FF2D20?logo=laravel&logoColor=white" alt="Laravel Cloud">
+</p>
+
+<p align="center">
   <strong>An AI gym and nutrition coach you talk to. Bring your own model key.</strong><br>
   Log meals, photos, workouts and Weigh-ins in one chat. Gainsmith keeps the numbers, nudges you on pace and reviews your week.
 </p>
@@ -20,21 +34,13 @@ Most trackers are forms. Gainsmith is a **Thread**: one continuous chat where yo
 
 ## Highlights
 
-- **Chat-first logging.** Meals, Workouts and Weigh-ins from plain text in English or Vietnamese. Obvious messages ("62.3", "bench 80x8x3") are matched without calling a model at all.
-- **Meal photos.** Snap the plate, add "ate about 3/4", and the main model estimates each Food Item. Best guesses are flagged low confidence so you know what to check.
-- **Forgiving workout logs.** Sets, reps and weights in loose shorthand, exercise-only logs filled in later, and Exercises with aliases ("bench", "BB bench" and "đẩy ngực" are one Exercise), compared against your PT's Training Plan.
-- **Bring your own AI key.** Connect OpenRouter or DeepSeek with your own key and pick your models. Keys are encrypted at rest, usage is recorded per call, and a failed key gets a "Fix your AI key" Card that retries held messages once it works again.
-- **Two models, one decision.** A cheap decision model (Jev on OpenRouter) classifies each message with probabilities. Below 75% confidence it cascades to the main model, then to one short question. Destructive or large changes get a second check, and Daily Target or Training Plan changes wait for your Confirm. See [ADR 0002](docs/adr/0002-jev-decides-main-model-generates.md).
-- **Suggestions when you're behind.** The afternoon Check-in tells you how far behind pace you are and suggests foods that fit what's left, shaped by your Memories ("no beef") and loggable with one tap.
-- **Check-ins.** Built-in Weigh-in reminder (7:00), Lunch nudge (13:30, only if lunch isn't logged), afternoon pace check (15:00, only when behind), evening Check-in and the Weekly Review, plus your own reminders. Quiet hours and at most 3 a Day.
-- **Weekly Review.** Weight trend from 7-day averages, average eating against target and strength changes. When you're not On Track (0.25–0.5 kg a week) it proposes a new Daily Target you can Apply or Keep.
-- **Progress.** Daily Weigh-ins with a 7-day average and target pace line, weekly calories against target, top set per session and personal records per Exercise.
-- **Context and Memories.** One page (and a panel beside the Thread) with everything the agent uses about you: Daily Target, body stats, Memories you stated, Training Plan and meal photos. You can edit any of it.
-- **Activity with real undo.** Every change the app made, linked to the message that caused it. Undo restores things exactly as they were.
-- **Corrections and backdating.** "That last set was 6 not 7", "yesterday 7h30 cân 61,8": fix Entries in words and log up to 30 Days back. A Day runs 4:00 AM to 4:00 AM, so late-night snacks count toward the right Day.
-- **Reply controls.** Replies stream in. Stop a reply, steer it with a follow-up while it runs, retry it, or react with an emoji.
-- **Answers with your data.** Ask "how much protein did I average this week?" and the agent looks it up with read-only data tools, with web search when a question needs it.
-- **Your data is yours.** Export Meals, Workouts, Weigh-ins and Memories as CSV, plus meal photos, in one zip.
+- **Log by chatting.** Meals, workouts and Weigh-ins from plain text, in English or Vietnamese.
+- **Meal photos.** Snap your plate and get calories and protein per food.
+- **Your own AI key.** OpenRouter or DeepSeek, with the models you pick.
+- **A coach that keeps up.** Daily Check-ins, snack Suggestions when you're behind, and a Weekly Review that can adjust your Daily Target.
+- **Progress.** Weight trend, calories against target and personal records.
+- **Context.** Everything the coach knows about you, in one place you can edit.
+- **Undo anything.** Activity lists every change, and you can fix Entries just by saying so.
 
 ## Demo
 
@@ -108,14 +114,7 @@ npm run dev                   # http://127.0.0.1:8000
 
 The queue worker matters: replies are produced by a queued job, so without `queue:work` your messages stay pending. To run the pieces yourself: `npm run build`, then `cargo run` and `cargo run -- queue:work` in two terminals.
 
-### Your AI key
-
-There's nothing to put in `.env` for AI. Each Member connects their own provider during Onboarding (or later in **Settings → AI providers**):
-
-- **OpenRouter**: one key for hundreds of models. Make one at [openrouter.ai/keys](https://openrouter.ai/keys). Jev is the default decision model; pick any main model that reads images.
-- **DeepSeek**: the cheapest option, on DeepSeek's own API. Optionally add an OpenRouter key so Jev makes the decisions and web search works.
-
-The key is tested before it's saved and stored encrypted with `APP_KEY`, so don't rotate `APP_KEY` on a database with connected Members.
+Each Member connects their own OpenRouter or DeepSeek key during Onboarding, so there's nothing to set in `.env` for AI.
 
 ## Tests and checks
 
@@ -145,17 +144,5 @@ resources/js/       Inertia pages, layouts and components
 tests/              one integration test file per feature
 brand/              Plate Hammer logo and app icons
 ```
-
-## Docs
-
-- [GLOSSARY.md](GLOSSARY.md): the domain language (Member, Thread, Card, Entry, Day, Context, Daily Target…)
-- [docs/deployment.md](docs/deployment.md): running Gainsmith on Laravel Cloud
-- [docs/evaluation.md](docs/evaluation.md): measuring the agent against real providers
-- [brand](brand): logo files, app icons and how to use them
-- Architecture decision records:
-  - [0001 Bring your own AI key](docs/adr/0001-bring-your-own-ai-key.md)
-  - [0002 Decision model decides, main model generates](docs/adr/0002-jev-decides-main-model-generates.md)
-  - [0003 Context page and UI stack](docs/adr/0003-context-page-and-ui-stack.md)
-  - [0004 A conversation agent owns talk and questions](docs/adr/0004-conversation-agent-owns-talk-and-questions.md)
 
 Contributing with an AI agent? Start with [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md); the Laravel for Rust skills are in `.agents/skills/`.
