@@ -23,6 +23,15 @@ async fn the_thread_is_the_home_page(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn pages_outside_production_turn_on_agentation(app: Application) {
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("agentation", true);
+}
+
+#[laravel::test]
 async fn every_app_shell_destination_renders_its_page(app: Application) -> laravel::Result<()> {
     app.swap_as(Arc::new(FakeAi::new()) as Arc<dyn AiClient>);
     let member = onboarded_member().await?;

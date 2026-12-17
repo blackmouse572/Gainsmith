@@ -19,6 +19,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             member => member,
             today => today,
+            agentation => !laravel::config().app.env.is_production(),
         })
     }
 
