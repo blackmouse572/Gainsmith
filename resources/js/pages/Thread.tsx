@@ -187,9 +187,12 @@ export default function Thread({ messages, composer, context }: Props) {
                         </EmptyState>
                     </div>
                 ) : (
-                    // Each Member message anchors its turn: it rises to the top with a peek of the turn before, and
-                    // the reply writes itself out below it.
-                    <MessageScrollerProvider scrollPreviousItemPeek={64} scrollMargin={16}>
+                    // Each Member message sent on this page anchors its turn: it rises to the top with a peek of the
+                    // turn before, and the reply writes itself out below it. Messages already there at load are not
+                    // anchors: the page keeps only the latest messages, so a new one drops the oldest and the
+                    // scroller would take an old, never-shown anchor for the new turn and jump to the top. autoScroll
+                    // holds the opened Thread at the bottom while Cards and photos settle their heights.
+                    <MessageScrollerProvider autoScroll scrollPreviousItemPeek={64} scrollMargin={16}>
                         <MessageScroller className="flex-1">
                             <MessageScrollerViewport aria-label="Thread">
                                 <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
@@ -197,7 +200,7 @@ export default function Thread({ messages, composer, context }: Props) {
                                         <MessageScrollerItem
                                             key={message.id}
                                             messageId={String(message.id)}
-                                            scrollAnchor={message.author === 'member'}
+                                            scrollAnchor={message.author === 'member' && !shownAtLoad.has(message.id)}
                                             className="flex flex-col gap-4"
                                         >
                                             {message.author === 'member' && (message.photo_path || !message.text) ? (
