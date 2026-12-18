@@ -55,6 +55,12 @@ export default function Thread({ messages, composer, context }: Props) {
     const [upload, setUpload] = useState<Upload>();
     const [streamed, setStreamed] = useState<Record<number, string>>({});
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
+    // The opened Thread jumps straight to the bottom; once Cards have settled, later scrolls glide.
+    const [settled, setSettled] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setSettled(true), 1000);
+        return () => clearTimeout(timer);
+    }, []);
     // How far each streamed reply's reveal got, by the message it answers, so the saved reply carries on from there.
     const revealed = useRef(new Map<number, number>());
     const noteRevealed = useCallback((messageId: number, length: number) => {
@@ -187,17 +193,23 @@ export default function Thread({ messages, composer, context }: Props) {
                         </EmptyState>
                     </div>
                 ) : (
-                    // Each Member message anchors its turn: it rises to the top with a peek of the turn before, and
-                    // the reply writes itself out below it.
-                    <MessageScrollerProvider scrollPreviousItemPeek={64} scrollMargin={16}>
+                    // Each Member message sent on this page anchors its turn: it rises to the top with a peek of the
+                    // turn before, and the reply writes itself out below it. Messages already there at load are not
+                    // anchors: the page keeps only the latest messages, so a new one drops the oldest and the
+                    // scroller would take an old, never-shown anchor for the new turn and jump to the top. autoScroll
+                    // holds the opened Thread at the bottom while Cards and photos settle their heights.
+                    <MessageScrollerProvider autoScroll scrollPreviousItemPeek={64} scrollMargin={16}>
                         <MessageScroller className="flex-1">
-                            <MessageScrollerViewport aria-label="Thread">
+                            <MessageScrollerViewport
+                                aria-label="Thread"
+                                className={settled ? 'scroll-smooth' : undefined}
+                            >
                                 <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
                                     {messages.map((message) => (
                                         <MessageScrollerItem
                                             key={message.id}
                                             messageId={String(message.id)}
-                                            scrollAnchor={message.author === 'member'}
+                                            scrollAnchor={message.author === 'member' && !shownAtLoad.has(message.id)}
                                             className="flex flex-col gap-4"
                                         >
                                             {message.author === 'member' && (message.photo_path || !message.text) ? (
