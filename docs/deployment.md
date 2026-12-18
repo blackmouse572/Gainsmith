@@ -52,6 +52,12 @@ Cloud sets `APP_ENV`, `APP_DEBUG=false`, `APP_URL` and its own `APP_KEY`. Never 
 
 The first build compiles every dependency and takes about 6–7 minutes on 4 cores; Cloud allows 15 and caches crates for later builds.
 
+## Agentation in preview environments
+
+[Agentation](https://agentation.com) is a feedback toolbar for annotating the UI for coding agents. It shows on every page when `APP_ENV` is anything but `production`: `HandleInertiaRequests` shares an `agentation` flag and `resources/js/app.tsx` mounts the toolbar from it (and always under `npm run dev`). The toolbar's code is a separate chunk that production pages never load.
+
+Cloud sets `APP_ENV=production` on every environment, previews included, so production needs nothing. To get the toolbar on pull request previews, add `APP_ENV=preview` to the preview automation's environment variables (**Settings > Preview environments**); custom variables override the ones Cloud injects. Any other name, such as `staging`, works too.
+
 ## Moving local data
 
 Nothing local needs to move for a fresh launch. To carry over a local SQLite database, Cloud's [SQLite guide](https://cloud.laravel.com/docs/knowledge-base/sqlite) shows how to load it into Postgres with pgloader, and photos under `storage/app/private/photos` need copying into the bucket.
