@@ -55,6 +55,12 @@ export default function Thread({ messages, composer, context }: Props) {
     const [upload, setUpload] = useState<Upload>();
     const [streamed, setStreamed] = useState<Record<number, string>>({});
     const [shownAtLoad] = useState(() => new Set(messages.map((message) => message.id)));
+    // The opened Thread jumps straight to the bottom; once Cards have settled, later scrolls glide.
+    const [settled, setSettled] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setSettled(true), 1000);
+        return () => clearTimeout(timer);
+    }, []);
     // How far each streamed reply's reveal got, by the message it answers, so the saved reply carries on from there.
     const revealed = useRef(new Map<number, number>());
     const noteRevealed = useCallback((messageId: number, length: number) => {
@@ -194,7 +200,10 @@ export default function Thread({ messages, composer, context }: Props) {
                     // holds the opened Thread at the bottom while Cards and photos settle their heights.
                     <MessageScrollerProvider autoScroll scrollPreviousItemPeek={64} scrollMargin={16}>
                         <MessageScroller className="flex-1">
-                            <MessageScrollerViewport aria-label="Thread">
+                            <MessageScrollerViewport
+                                aria-label="Thread"
+                                className={settled ? 'scroll-smooth' : undefined}
+                            >
                                 <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
                                     {messages.map((message) => (
                                         <MessageScrollerItem
