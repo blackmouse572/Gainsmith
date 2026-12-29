@@ -2,9 +2,11 @@ mod support;
 
 use std::sync::Arc;
 
-use app::ai::{AiClient, FakeAi};
-use app::models::{Author, Message, ShortcutKey, Status, User, WeighIn};
+use app::ai::{AiClient, FakeAi, Generated, ToolCall};
+use app::models::{Author, Meal, Message, ShortcutKey, Status, User, WeighIn};
+use laravel::http::client::Attachment;
 use laravel::model::create;
+use laravel::storage;
 use laravel::testing::prelude::*;
 
 use support::onboarded_member;
@@ -83,6 +85,58 @@ async fn a_message_that_steers_a_reply_gets_that_reply(app: Application) -> lara
     );
     answered?;
     response.assert_ok().assert_see("Logged eggs and toast.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_shortcut_sends_a_plate_photo_with_a_caption(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let ai = FakeAi::new().decides("meal", 0.95).replies(Generated {
+        tool_calls: vec![ToolCall {
+            id: "call_1".into(),
+            name: "log_meal".into(),
+            arguments: json!({
+                "slot": "lunch",
+                "items": [{ "name": "Cơm gà", "amount": "1 plate", "calories": 620, "protein_g": 34 }]
+            }),
+        }],
+        ..Generated::default()
+    });
+    app.swap_as(Arc::new(ai) as Arc<dyn AiClient>);
+    let member = onboarded_member().await?;
+    let key = ShortcutKey::issue(member.id).await?;
+
+    app.post(MESSAGES)
+        .token(&key)
+        .attach("photo", Attachment::fake_image("plate.png", 320, 240))
+        .form([("text", "half of it")])
+        .await
+        .assert_ok()
+        .assert_see("620");
+
+    let message = Message::first_where(Message::text.eq("half of it"))
+        .await?
+        .expect("a message");
+    let path = message.photo_path.expect("a photo");
+    disk.assert_exists(&path).await;
+    let meal = Meal::first_where(Meal::user_id.eq(member.id)).await?.expect("a Meal");
+    assert_eq!(meal.photo_path, Some(path));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_shortcut_photo_must_be_an_image(app: Application) -> laravel::Result<()> {
+    let member = onboarded_member().await?;
+    let key = ShortcutKey::issue(member.id).await?;
+
+    app.post(MESSAGES)
+        .token(&key)
+        .attach("photo", Attachment::from_data("not a photo", "notes.txt"))
+        .await
+        .assert_status(422);
+    assert_eq!(Message::query().count().await?, 0);
 
     Ok(())
 }

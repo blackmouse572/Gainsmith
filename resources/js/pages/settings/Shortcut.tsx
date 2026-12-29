@@ -17,7 +17,7 @@ export default function Shortcut({ key_info, new_key }: { key_info: ShortcutKey 
     return (
         <SettingsLayout
             title="iPhone Shortcut"
-            description="Say what you ate, lifted or weighed, and it lands in your Thread without opening Gainsmith."
+            description="Say what you ate, lifted or weighed, or snap your plate, and it lands in your Thread without opening Gainsmith."
         >
             <SettingsGroup
                 title="Your key"
@@ -108,6 +108,29 @@ export default function Shortcut({ key_info, new_key }: { key_info: ShortcutKey 
                     <Step number={5} title="Run it once">
                         Allow it to connect to Gainsmith. From then on say “Hey Siri, Log to Gainsmith”, or put it on
                         the Action button, Back Tap or your Home Screen.
+                    </Step>
+                </ol>
+            </SettingsGroup>
+
+            <SettingsGroup
+                title="Add a photo Shortcut"
+                description="Optional. A second Shortcut for meals you'd rather show than describe."
+            >
+                <ol className="flex flex-col divide-y overflow-hidden rounded-2xl border bg-card">
+                    <Step number={1} title="Duplicate the first one">
+                        Touch and hold <b>Log to Gainsmith</b>, tap <b>Duplicate</b>, and rename the copy{' '}
+                        <b>Photo to Gainsmith</b>.
+                    </Step>
+                    <Step number={2} title="Swap “Dictate Text” for “Take Photo”">
+                        To pick one you already took, add <b>Select Photos</b> instead.
+                    </Step>
+                    <Step number={3} title="Add “Resize Image”, then “Convert Image”">
+                        Put both before Get Contents of URL. Resize to a width of <b>1568</b> with automatic height, and
+                        convert to <b>JPEG</b>.
+                    </Step>
+                    <Step number={4} title="Send the photo">
+                        In Get Contents of URL, change Request Body to <b>Form</b>. Add a File field called <b>photo</b>{' '}
+                        set to <b>Converted Image</b>. For a caption, also add a Text field called <b>text</b>.
                     </Step>
                 </ol>
             </SettingsGroup>

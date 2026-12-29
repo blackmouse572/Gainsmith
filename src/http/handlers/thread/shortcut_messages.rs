@@ -1,5 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::http::StatusCode;
+use laravel::http::{StatusCode, UploadedFile};
 use laravel::prelude::*;
 use laravel::task;
 
@@ -16,6 +16,9 @@ const LOOK_EVERY_MS: i64 = 500;
 pub struct ShortcutMessage {
     #[validate(max_length(2000), label = "message")]
     pub text: Option<String>,
+    /// A plate photo, sent as a form's file field. Text then becomes an optional caption.
+    #[validate(image, max_kilobytes(10240))]
+    pub photo: Option<UploadedFile>,
 }
 
 /// A message sent from the Member's iPhone Shortcut. It lands in the Thread like any other, and the answer is plain
@@ -25,11 +28,14 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<ShortcutMessa
         return Ok("Open Gainsmith and finish setting up first.".with_status(StatusCode::CONFLICT));
     }
     let text = form.text.as_deref().map(str::trim).unwrap_or_default();
-    if text.is_empty() {
+    if text.is_empty() && form.photo.is_none() {
         return Ok("I didn't catch that, so nothing was logged.".with_status(StatusCode::UNPROCESSABLE_ENTITY));
     }
 
-    let message = messages::send_text(&member, text).await?;
+    let message = match &form.photo {
+        Some(photo) => messages::send_photo(&member, text, photo).await?,
+        None => messages::send_text(&member, text).await?,
+    };
 
     Ok(answer_to(message.id).await?.into_response())
 }

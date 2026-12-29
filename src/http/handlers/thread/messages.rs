@@ -69,6 +69,26 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
     Ok(Redirect::back())
 }
 
+/// Saves a photo with its optional caption and hands it to the agent.
+pub async fn send_photo(member: &User, caption: &str, photo: &UploadedFile) -> laravel::Result<Message> {
+    let photo_path = photos::store(member.id, photo).await?;
+    let message = create!(Message {
+        user_id: member.id,
+        author: Author::Member,
+        text: caption,
+        photo_path: Some(photo_path),
+        status: Status::Pending,
+    })
+    .await?;
+    ProcessMessage {
+        message: message.clone(),
+    }
+    .dispatch()
+    .await?;
+
+    Ok(message)
+}
+
 /// Saves a plain text message and hands it to the agent, or steers the reply the agent is still working on.
 pub async fn send_text(member: &User, text: &str) -> laravel::Result<Message> {
     let steering = Message::running_of(member.id).await?;
