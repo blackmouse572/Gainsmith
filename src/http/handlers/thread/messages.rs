@@ -24,8 +24,7 @@ pub struct NewMessage {
     pub logged_at: Option<String>,
 }
 
-/// Saves the Member's message, and its photo on the private disk, and hands it to the agent on the queue. A text
-/// message sent while the agent still works on another steers that reply instead of waiting behind it.
+/// Saves the Member's message, and its photo on the private disk, and hands it to the agent on the queue.
 pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) -> laravel::Result<Redirect> {
     let text = form.text.as_deref().map(str::trim).unwrap_or_default();
     if text.is_empty() && form.photo.is_none() {
@@ -49,10 +48,10 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
         None => None,
     };
 
-    let steering = match (&form.photo, form.intent, form.about_id, logged_at) {
-        (None, None, None, None) => Message::running_of(member.id).await?,
-        _ => None,
-    };
+    if form.photo.is_none() && form.intent.is_none() && form.about_id.is_none() && logged_at.is_none() {
+        send_text(&member, text).await?;
+        return Ok(Redirect::back());
+    }
 
     let message = create!(Message {
         user_id: member.id,
@@ -62,13 +61,33 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
         status: Status::Pending,
         intent: form.intent,
         about_id: form.about_id,
-        steers_id: steering.as_ref().map(|running| running.id),
         logged_at,
+    })
+    .await?;
+    ProcessMessage { message }.dispatch().await?;
+
+    Ok(Redirect::back())
+}
+
+/// Saves a plain text message and hands it to the agent, or steers the reply the agent is still working on.
+pub async fn send_text(member: &User, text: &str) -> laravel::Result<Message> {
+    let steering = Message::running_of(member.id).await?;
+
+    let message = create!(Message {
+        user_id: member.id,
+        author: Author::Member,
+        text,
+        status: Status::Pending,
+        steers_id: steering.as_ref().map(|running| running.id),
     })
     .await?;
     match steering {
         None => {
-            ProcessMessage { message }.dispatch().await?;
+            ProcessMessage {
+                message: message.clone(),
+            }
+            .dispatch()
+            .await?;
         }
         Some(running) => {
             // The reply may have ended while this message was saved, and then nothing would pick it up...
@@ -79,5 +98,5 @@ pub async fn store(member: Authenticated<User>, Valid(form): Valid<NewMessage>) 
         }
     }
 
-    Ok(Redirect::back())
+    Ok(message)
 }

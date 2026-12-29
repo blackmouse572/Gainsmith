@@ -11,7 +11,8 @@ use crate::http::handlers::onboarding::{
     training_plan, training_plan_confirmation,
 };
 use crate::http::handlers::settings::{
-    account, ai_providers, export, meal_photos, preferences, quiet_hours, sessions, target_suggestions, targets,
+    account, ai_providers, export, meal_photos, preferences, quiet_hours, sessions, shortcut, target_suggestions,
+    targets,
 };
 use crate::http::handlers::thread::{messages, photos, reactions, retries, stops};
 use crate::http::handlers::training_plans::{self, confirmation as plan_confirmation, planned_days};
@@ -96,6 +97,9 @@ pub fn routes(route: &mut Router) {
             route.get("/settings/account", account::show);
             route.get("/settings/export", export::show);
             route.delete("/settings/meal-photos", meal_photos::destroy);
+            route.get("/settings/shortcut", shortcut::show);
+            route.post("/settings/shortcut", shortcut::store);
+            route.delete("/settings/shortcut", shortcut::destroy);
             route.get("/settings/targets", targets::show);
             route.put("/settings/quiet-hours", quiet_hours::update);
             route.put("/settings/target-suggestions", target_suggestions::update);

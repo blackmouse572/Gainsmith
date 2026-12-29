@@ -13,7 +13,15 @@ const unitLabels: Record<Units, string> = { metric: 'kg', imperial: 'lb', stone:
 const appearanceLabels: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
 /** Settings on a phone: every section with what it holds now. Wider screens open Preferences beside the list. */
-export default function SettingsIndex({ provider, calories }: { provider: string | null; calories: number | null }) {
+export default function SettingsIndex({
+    provider,
+    calories,
+    has_shortcut,
+}: {
+    provider: string | null;
+    calories: number | null;
+    has_shortcut: boolean;
+}) {
     const { member } = usePage<{ member: Member }>().props;
     const [query, setQuery] = useState('');
     const sections = matchingSections(query);
@@ -30,6 +38,7 @@ export default function SettingsIndex({ provider, calories }: { provider: string
         '/settings/preferences': `${unitLabels[member.units]} · ${appearanceLabels[member.appearance]}`,
         '/settings/targets': calories === null ? null : `${calories.toLocaleString('en')} kcal`,
         '/settings/ai': provider,
+        '/settings/shortcut': has_shortcut ? 'On' : null,
         '/settings/account': member.name.split(' ')[0] ?? null,
     };
 

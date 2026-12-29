@@ -8,6 +8,7 @@ mod exercise;
 mod meal;
 mod memory;
 mod message;
+mod shortcut_key;
 mod training_plan;
 mod user;
 pub mod weekly_review;
@@ -29,6 +30,7 @@ pub use message::{
     RememberedCard, Status, SuggestedFood, SuggestionCard, TargetChange, TodayCard, WeeklyReviewCard, WeighInCard,
     WorkoutCard, WorkoutCardExercise, WorkoutCardSet,
 };
+pub use shortcut_key::ShortcutKey;
 pub use training_plan::{
     DayDraft, DayOutline, ExerciseTarget, PlanDraft, PlanOutline, PlanSource, PlannedDay, PlannedExercise,
     TrainingPlan, weekday_name, weekday_of, weekday_short,
