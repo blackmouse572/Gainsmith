@@ -3,6 +3,7 @@ pub mod messages;
 pub mod photos;
 pub mod reactions;
 pub mod retries;
+pub mod shortcut_messages;
 pub mod stops;
 
 use laravel::auth::Authenticated;

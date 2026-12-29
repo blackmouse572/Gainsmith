@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bell, ChevronLeft, Magnifier, PlugConnection, Person, Sliders } from '@gravity-ui/icons';
+import { Bell, ChevronLeft, Magnifier, PlugConnection, Person, Sliders, Smartphone } from '@gravity-ui/icons';
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Kbd } from '@/components/ui/kbd';
@@ -46,6 +46,13 @@ export const settingsSections: { group: string; items: SettingsSection[] }[] = [
                 icon: PlugConnection,
                 description: 'Your key, models and usage',
                 keywords: 'ai key openrouter deepseek models jev usage cost',
+            },
+            {
+                title: 'iPhone Shortcut',
+                href: '/settings/shortcut',
+                icon: Smartphone,
+                description: 'Log by voice or photo without opening the app',
+                keywords: 'iphone ios shortcut siri voice dictate photo camera action button back tap key log quick',
             },
         ],
     },

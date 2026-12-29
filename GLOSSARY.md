@@ -16,7 +16,7 @@ The domain language for Gainsmith. Use these words in code, UI, tickets and docs
 ## Conversation
 
 - **Thread**: the single continuous chat between the Member and the agent. The home page.
-- **Channel**: a place the Thread is shown. The web chat is the first; Telegram and Zalo come later.
+- **Channel**: a place the Thread is shown. The web chat is the first. An iPhone Shortcut can also send to the Thread with the Member's **Shortcut key** and gets the reply back as plain text. Telegram and Zalo come later.
 - **Card**: a typed, interactive reply element (Meal, Today, Weigh-in, Workout, Plan, Suggestion, Confirm, Weekly Review, Fix your AI key, Remembered). Each Channel renders Cards its own way.
 - **Confirm**: the Member's explicit approval, required before changing the Daily Target or Training Plan or adding a repeating Check-in.
 
@@ -50,4 +50,4 @@ The domain language for Gainsmith. Use these words in code, UI, tickets and docs
 ## Pages
 
 - **Progress**: weight chart (daily Weigh-ins, 7-day average, target line), weekly eating against target, strength per Exercise with personal records, and past Weekly Reviews.
-- **Settings**: AI Connection, Daily Target, Check-ins, usage and account deletion.
+- **Settings**: AI Connection, Daily Target, Check-ins, iPhone Shortcut, usage and account deletion.

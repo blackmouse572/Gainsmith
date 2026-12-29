@@ -1071,6 +1071,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "hex",
  "image",
  "laravel-rust",
  "mimalloc",
@@ -1078,6 +1079,7 @@ dependencies = [
  "rig-core",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tracing",
